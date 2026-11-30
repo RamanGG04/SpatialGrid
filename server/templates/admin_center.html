@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Admin Control Center</title>
+    <link rel="stylesheet" href="/static/css/portal.css?v=2">
+    <style>
+        .inp {
+            padding: 0.48rem 0.75rem;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            font-size: 0.88rem;
+        }
+        .kpi-box { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.9rem 1.1rem; }
+        .kpi-lbl { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
+        .kpi-num { font-size: 1.45rem; font-weight: 700; font-family: Consolas, monospace; margin-top: 0.2rem; color: var(--accent); }
+    </style>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+    <main class="container">
+        <h1>Admin Control Center</h1>
+        <p class="lead">Unified management for Wi-Fi automations, user accounts, security passwords, email alerts, and database maintenance.</p>
+
+        <!-- Master Overview -->
+        <div class="grid-4" style="margin-bottom:1.4rem;">
+            <div class="kpi-box"><div class="kpi-lbl">Online / Total Nodes</div><div class="kpi-num" id="adm-nodes">0 / 0</div></div>
+            <div class="kpi-box"><div class="kpi-lbl">Telemetry Records</div><div class="kpi-num" id="adm-tel">0</div></div>
+            <div class="kpi-box"><div class="kpi-lbl">Occupancy Logs</div><div class="kpi-num" id="adm-occ">0</div></div>
+            <div class="kpi-box"><div class="kpi-lbl">Security Incidents</div><div class="kpi-num" id="adm-inc">0</div></div>
+        </div>
+
+        <!-- 4 Automation Quick Toggles -->
+        <div class="panel">
+            <h2>Master Automation Toggles (All Default OFF)</h2>
+            <div class="grid-4">
+                <label class="kpi-box" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+                    <span><a href="/crowd-guard" style="color:var(--accent);">Crowd Guard</a></span>
+                    <input type="checkbox" id="t-crowd">
+                </label>
+                <label class="kpi-box" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+                    <span><a href="/cleaning-trigger" style="color:var(--accent);">Cleaning Trigger</a></span>
+                    <input type="checkbox" id="t-clean">
+                </label>
+                <label class="kpi-box" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+                    <span><a href="/night-watch" style="color:var(--accent);">After-Hours Watch</a></span>
+                    <input type="checkbox" id="t-night">
+                </label>
+                <label class="kpi-box" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">
+                    <span><a href="/safety-check" style="color:var(--accent);">Safety Check</a></span>
+                    <input type="checkbox" id="t-safety">
+                </label>
+            </div>
+            <div style="margin-top:0.85rem;">
+                <a href="/triangulation" class="btn-secondary">Open Multi-BSSID Triangulation (3+ Routers) &rarr;</a>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <!-- Account & Security -->
+            <div class="panel">
+                <h2>Account &amp; Security Settings</h2>
+                <form id="pw-form" style="display:flex;flex-direction:column;gap:0.75rem;">
+                    <input type="password" id="pw-curr" class="inp" placeholder="Current Password" required>
+                    <input type="password" id="pw-new" class="inp" placeholder="New Password (min 4 chars)" minlength="4" required>
+                    <div style="display:flex;gap:0.65rem;">
+                        <button type="submit" class="btn-primary">Change Password</button>
+                        <button type="button" class="btn-secondary" id="btn-adm-logout">Logout Session</button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Email & Notification Settings -->
+            <div class="panel">
+                <h2>Email &amp; Notification Settings</h2>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.65rem;margin-bottom:0.85rem;">
+                    <div>
+                        <label style="font-size:0.74rem;color:var(--muted);display:block;">Default Alert Email</label>
+                        <input type="email" id="em-default" class="inp" style="width:100%;">
+                    </div>
+                    <div>
+                        <label style="font-size:0.74rem;color:var(--muted);display:block;">Housekeeping Email</label>
+                        <input type="email" id="em-house" class="inp" style="width:100%;">
+                    </div>
+                    <div>
+                        <label style="font-size:0.74rem;color:var(--muted);display:block;">Emergency Contact Email</label>
+                        <input type="email" id="em-emerg" class="inp" style="width:100%;">
+                    </div>
+                    <div>
+                        <label style="font-size:0.74rem;color:var(--muted);display:block;">Alert Cooldown (sec)</label>
+                        <input type="number" id="em-cool" class="inp" min="10" style="width:100%;">
+                    </div>
+                </div>
+                <div style="display:flex;gap:0.65rem;flex-wrap:wrap;">
+                    <button class="btn-primary" id="btn-save-email-cfg">Save Notification Settings</button>
+                    <button class="btn-secondary" id="btn-test-email">Send Test Email</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- User Management -->
+        <div class="panel">
+            <h2>User Management</h2>
+            <div style="display:flex;gap:0.65rem;flex-wrap:wrap;margin-bottom:1rem;">
+                <input type="text" id="nu-name" class="inp" placeholder="Username">
+                <input type="password" id="nu-pass" class="inp" placeholder="Password">
+                <select id="nu-role" class="inp">
+                    <option value="user">Viewer (user)</option>
+                    <option value="admin">Admin (admin)</option>
+                </select>
+                <button class="btn-primary" id="btn-create-user">Create User</button>
+            </div>
+            <table class="clean-table">
+                <thead><tr><th>ID</th><th>Username</th><th>Role</th><th>Actions</th></tr></thead>
+                <tbody id="users-tbody"></tbody>
+            </table>
+        </div>
+
+        <!-- Database & Sensor Maintenance -->
+        <div class="panel">
+            <h2>Database &amp; Sensor Maintenance</h2>
+            <div style="display:flex;gap:0.75rem;flex-wrap:wrap;">
+                <button class="btn-primary" id="btn-adm-cal">Recalibrate All Baselines</button>
+                <a href="/api/admin/backup.json" class="btn-secondary">Download DB/JSON Backup</a>
+                <button class="btn-secondary" id="btn-adm-clear" style="border-color:var(--red);color:var(--red);">Clear Old Logs</button>
+            </div>
+        </div>
+
+        <!-- Gemini AI Chatbot Settings -->
+        <div class="panel">
+            <h2>Gemini AI Assistant Settings (Role-Isolated)</h2>
+            <div style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:end;">
+                <div>
+                    <label style="font-size:0.74rem;color:var(--muted);display:block;">Model</label>
+                    <input type="text" id="ai-model" class="inp" value="gemini-flash-lite-latest" style="width:210px;">
+                </div>
+                <div>
+                    <label style="font-size:0.74rem;color:var(--muted);display:block;">Gemini API Key (Optional Override)</label>
+                    <input type="password" id="ai-key" class="inp" placeholder="Loaded from .env if blank" style="width:260px;">
+                </div>
+                <label style="display:flex;align-items:center;gap:0.45rem;padding:0.45rem 0.7rem;border:1px solid var(--border);border-radius:6px;">
+                    <input type="checkbox" id="ai-enabled" checked>
+                    <span>AI Enabled</span>
+                </label>
+                <button class="btn-primary" id="btn-save-ai">Save AI Settings</button>
+            </div>
+            <div id="ai-key-status" style="margin-top:0.55rem;font-size:0.8rem;color:var(--muted);"></div>
+        </div>
+
+        <!-- Recent Automation Events -->
+        <div class="panel">
+            <h2>Recent Automation Events &amp; Breaches</h2>
+            <table class="clean-table">
+                <thead><tr><th>Time</th><th>Feature</th><th>Zone</th><th>Severity</th><th>Message</th></tr></thead>
+                <tbody id="adm-events"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <script>window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };</script>
+    <script src="/static/components/navbar.js?v=2"></script>
+    <script>
+        (function () {
+            const headers = () => {
+                const t = localStorage.getItem("access_token");
+                return t ? { Authorization: `Bearer ${t}` } : {};
+            };
+
+            async function loadAll() {
+                const res = await fetch("/api/admin/automations/status", { headers: headers() });
+                if (res.ok) {
+                    const d = await res.json();
+                    const s = d.system || {};
+                    document.getElementById("adm-nodes").textContent = `${s.online_nodes || 0} / ${s.total_nodes || 0}`;
+                    document.getElementById("adm-tel").textContent = s.telemetry_count || 0;
+                    document.getElementById("adm-occ").textContent = s.occupancy_count || 0;
+                    document.getElementById("adm-inc").textContent = s.incident_count || 0;
+
+                    const c = d.config || {};
+                    document.getElementById("t-crowd").checked = !!c.crowd_guard_enabled;
+                    document.getElementById("t-clean").checked = !!c.cleaning_enabled;
+                    document.getElementById("t-night").checked = !!c.night_watch_enabled;
+                    document.getElementById("t-safety").checked = !!c.safety_enabled;
+
+                    const defEl = document.getElementById("em-default");
+                    const houseEl = document.getElementById("em-house");
+                    const emergEl = document.getElementById("em-emerg");
+                    const coolEl = document.getElementById("em-cool");
+                    if (document.activeElement !== defEl) defEl.value = (d.email_config || {}).receiver_email || "";
+                    if (document.activeElement !== houseEl) houseEl.value = c.housekeeping_email || "";
+                    if (document.activeElement !== emergEl) emergEl.value = c.safety_emergency_email || "";
+                    if (document.activeElement !== coolEl) coolEl.value = c.alert_cooldown_seconds || 120;
+
+                    document.getElementById("adm-events").innerHTML = (d.recent_events || []).map((e) => `<tr>
+                        <td>${new Date(e.timestamp).toLocaleString()}</td>
+                        <td>${e.feature}</td>
+                        <td>${e.zone_id}</td>
+                        <td>${e.severity}</td>
+                        <td>${e.message}</td>
+                    </tr>`).join("") || '<tr><td colspan="5" style="color:var(--muted);">No automation events yet.</td></tr>';
+                }
+
+                const uRes = await fetch("/api/admin/users", { headers: headers() });
+                if (uRes.ok) {
+                    const users = await uRes.json();
+                    document.getElementById("users-tbody").innerHTML = users.map((u) => `<tr>
+                        <td>${u.id}</td>
+                        <td>${u.username}</td>
+                        <td>${u.role}</td>
+                        <td style="display:flex;gap:0.5rem;">
+                            <button class="btn-secondary" onclick="toggleRole(${u.id}, '${u.role === "admin" ? "user" : "admin"}')">Make ${u.role === "admin" ? "Viewer" : "Admin"}</button>
+                            <button class="btn-secondary" style="border-color:var(--red);color:var(--red);" onclick="delUser(${u.id})">Delete</button>
+                        </td>
+                    </tr>`).join("");
+                }
+            }
+
+            const bindToggle = (id, url) => {
+                document.getElementById(id).addEventListener("change", async (e) => {
+                    await fetch(url, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", ...headers() },
+                        body: JSON.stringify({ enabled: e.target.checked }),
+                    });
+                    window.sgShowToast("Automation toggle updated.");
+                    loadAll();
+                });
+            };
+            bindToggle("t-crowd", "/api/admin/automations/crowd-guard");
+            bindToggle("t-clean", "/api/admin/automations/cleaning-trigger");
+            bindToggle("t-night", "/api/admin/automations/night-watch");
+            bindToggle("t-safety", "/api/admin/automations/safety-check");
+
+            document.getElementById("pw-form").addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const res = await fetch("/api/admin/change-password", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({
+                        current_password: document.getElementById("pw-curr").value,
+                        new_password: document.getElementById("pw-new").value,
+                    }),
+                });
+                if (res.ok) {
+                    window.sgShowToast("Password updated successfully.");
+                    e.target.reset();
+                } else {
+                    const err = await res.json();
+                    window.sgShowToast(err.detail || "Password update failed.");
+                }
+            });
+
+            document.getElementById("btn-adm-logout").addEventListener("click", async () => {
+                await fetch("/api/auth/logout", { method: "POST" });
+                localStorage.removeItem("access_token");
+                window.location.href = "/login";
+            });
+
+            document.getElementById("btn-save-email-cfg").addEventListener("click", async () => {
+                await fetch("/api/admin/automations/email-config", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({
+                        receiver_email: document.getElementById("em-default").value.trim(),
+                        housekeeping_email: document.getElementById("em-house").value.trim(),
+                        emergency_email: document.getElementById("em-emerg").value.trim(),
+                        alert_cooldown_seconds: parseInt(document.getElementById("em-cool").value || "120", 10),
+                    }),
+                });
+                window.sgShowToast("Notification settings saved.");
+                loadAll();
+            });
+
+            document.getElementById("btn-test-email").addEventListener("click", async () => {
+                const res = await fetch("/api/admin/email-test", { method: "POST", headers: headers() });
+                if (res.ok) {
+                    const d = await res.json();
+                    window.sgShowToast(d.status);
+                }
+            });
+
+            document.getElementById("btn-create-user").addEventListener("click", async () => {
+                const res = await fetch("/api/admin/users", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({
+                        username: document.getElementById("nu-name").value.trim(),
+                        password: document.getElementById("nu-pass").value,
+                        role: document.getElementById("nu-role").value,
+                    }),
+                });
+                if (res.ok) {
+                    window.sgShowToast("User created.");
+                    document.getElementById("nu-name").value = "";
+                    document.getElementById("nu-pass").value = "";
+                    loadAll();
+                } else {
+                    const e = await res.json();
+                    window.sgShowToast(e.detail || "Create failed.");
+                }
+            });
+
+            window.toggleRole = async (id, role) => {
+                await fetch(`/api/admin/users/${id}/role`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({ role }),
+                });
+                loadAll();
+            };
+
+            window.delUser = async (id) => {
+                const r = await fetch(`/api/admin/users/${id}`, { method: "DELETE", headers: headers() });
+                if (!r.ok) {
+                    const e = await r.json();
+                    window.sgShowToast(e.detail || "Delete failed");
+                }
+                loadAll();
+            };
+
+            document.getElementById("btn-adm-cal").addEventListener("click", async () => {
+                await fetch("/api/calibration/reset", { method: "POST", headers: headers() });
+                window.sgShowToast("All baselines recalibrated.");
+            });
+
+            document.getElementById("btn-adm-clear").addEventListener("click", async () => {
+                await fetch("/api/admin/clear", { method: "POST", headers: headers() });
+                window.sgShowToast("Old logs cleared.");
+                loadAll();
+            });
+
+            fetch("/api/admin/ai-settings", { headers: headers() })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((a) => {
+                    if (!a) return;
+                    document.getElementById("ai-model").value = a.model_name;
+                    document.getElementById("ai-enabled").checked = !!a.enabled;
+                    document.getElementById("ai-key-status").textContent = a.has_api_key
+                        ? "API Key Status: Configured (loaded securely)"
+                        : "API Key Status: Not set (using offline fallback)";
+                });
+
+            document.getElementById("btn-save-ai").addEventListener("click", async () => {
+                const payload = {
+                    enabled: document.getElementById("ai-enabled").checked,
+                    model_name: document.getElementById("ai-model").value.trim(),
+                };
+                const k = document.getElementById("ai-key").value.trim();
+                if (k) payload.api_key = k;
+                const r = await fetch("/api/admin/ai-settings", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify(payload),
+                });
+                if (r.ok) {
+                    document.getElementById("ai-key").value = "";
+                    window.sgShowToast("AI settings saved.");
+                }
+            });
+
+            loadAll();
+        })();
+    </script>
+</body>
+</html>

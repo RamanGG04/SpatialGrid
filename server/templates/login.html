@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Sign In &amp; Sign Up</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <style>
+        body {
+            background: linear-gradient(135deg, #070b14, #0f172a, #0c233c, #091322, #070b14);
+            background-size: 350% 350%;
+            animation: gradientMove 18s ease infinite;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+        @keyframes gradientMove {
+            0% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+            100% { background-position: 0% 50%; }
+        }
+
+        .particles {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: auto;
+            z-index: 0;
+        }
+
+        .auth-stage {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem 1rem;
+            position: relative;
+            z-index: 2;
+        }
+
+        .auth-box {
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(14px);
+            border: 1.5px solid rgba(56, 189, 248, 0.35);
+            border-radius: 14px;
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+            width: 440px;
+            max-width: 96vw;
+            padding: 2.25rem 2rem;
+            transition: transform 0.25s cubic-bezier(.25,.8,.25,1), box-shadow 0.25s, border-color 0.25s;
+            will-change: transform, box-shadow;
+            perspective: 600px;
+            --tilt-x: 0deg;
+            --tilt-y: 0deg;
+        }
+        .auth-box.tilt {
+            transform: perspective(600px) scale(1.02) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+            border-color: rgba(56, 189, 248, 0.65);
+            box-shadow: 0 20px 50px rgba(14, 165, 233, 0.22), 0 8px 24px rgba(0, 0, 0, 0.6);
+        }
+
+        .auth-title {
+            text-align: center;
+            font-size: 1.6rem;
+            font-weight: 700;
+            margin-bottom: 0.3rem;
+        }
+        .auth-sub {
+            text-align: center;
+            font-size: 0.86rem;
+            color: var(--muted);
+            margin-bottom: 1.4rem;
+        }
+
+        .tab-toggle {
+            display: flex;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            overflow: hidden;
+            margin-bottom: 1.35rem;
+            background: rgba(11, 17, 32, 0.6);
+        }
+        .tab-toggle button {
+            flex: 1;
+            padding: 0.6rem;
+            background: transparent;
+            border: none;
+            color: var(--muted);
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: background 0.2s, color 0.2s;
+        }
+        .tab-toggle button.active {
+            background: rgba(56, 189, 248, 0.16);
+            color: var(--accent);
+        }
+
+        .auth-form { display: none; flex-direction: column; gap: 0.95rem; }
+        .auth-form.active { display: flex; }
+
+        .field-group label {
+            display: block;
+            font-size: 0.78rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--muted);
+            margin-bottom: 0.35rem;
+        }
+        .input-field {
+            width: 100%;
+            padding: 0.7rem 0.9rem;
+            border: 1.5px solid #1e293b;
+            border-radius: 7px;
+            background: rgba(11, 17, 32, 0.85);
+            color: var(--text);
+            font-size: 0.95rem;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+        .input-field:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 10px rgba(56, 189, 248, 0.25);
+        }
+
+        .btn-submit {
+            width: 100%;
+            padding: 0.75rem;
+            background: var(--accent);
+            border: none;
+            border-radius: 7px;
+            color: #0b1120;
+            font-size: 0.95rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.2s, transform 0.15s;
+            margin-top: 0.25rem;
+        }
+        .btn-submit:hover {
+            background: var(--accent-hover);
+            transform: translateY(-1px);
+        }
+
+        .status-msg {
+            display: none;
+            border-radius: 6px;
+            padding: 0.65rem 0.85rem;
+            font-size: 0.86rem;
+            text-align: center;
+            margin-top: 0.5rem;
+            align-items: center;
+            justify-content: center;
+            gap: 0.6rem;
+        }
+        .status-msg.error {
+            display: flex;
+            color: #fecaca;
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid var(--red);
+            animation: shake 0.4s ease-in-out;
+        }
+        .status-msg.success {
+            display: flex;
+            color: #a7f3d0;
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid var(--green);
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-6px); }
+            75% { transform: translateX(6px); }
+        }
+        .spinner {
+            width: 16px;
+            height: 16px;
+            border: 2px solid rgba(16, 185, 129, 0.3);
+            border-radius: 50%;
+            border-top-color: var(--green);
+            animation: spin 0.75s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .viewer-note {
+            font-size: 0.78rem;
+            color: var(--muted);
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <canvas class="particles"></canvas>
+    <div id="sg-navbar-mount" style="position:relative;z-index:80;"></div>
+
+    <main class="auth-stage">
+        <section class="auth-box" id="auth-box">
+            <h1 class="auth-title" id="auth-heading">Sign In</h1>
+            <p class="auth-sub">Access SpatialGrid Command Center &amp; Analytics</p>
+
+            <div class="tab-toggle">
+                <button type="button" class="active" id="tab-login">Sign In</button>
+                <button type="button" id="tab-register">Sign Up</button>
+            </div>
+
+            <!-- Login Form -->
+            <form class="auth-form active" id="loginForm" autocomplete="off">
+                <div class="field-group">
+                    <label for="login-username">Username</label>
+                    <input type="text" id="login-username" class="input-field" placeholder="Enter username" required>
+                </div>
+                <div class="field-group">
+                    <label for="login-password">Password</label>
+                    <input type="password" id="login-password" class="input-field" placeholder="Enter password" required>
+                </div>
+                <button type="submit" class="btn-submit">Sign In</button>
+            </form>
+
+            <!-- Register Form (Viewer Only) -->
+            <form class="auth-form" id="registerForm" autocomplete="off">
+                <div class="field-group">
+                    <label for="reg-username">Username (min 4 chars)</label>
+                    <input type="text" id="reg-username" class="input-field" placeholder="Choose username" minlength="4" required>
+                </div>
+                <div class="field-group">
+                    <label for="reg-password">Password (min 4 chars)</label>
+                    <input type="password" id="reg-password" class="input-field" placeholder="Create password" minlength="4" required>
+                </div>
+                <div class="field-group">
+                    <label for="reg-confirm">Confirm Password</label>
+                    <input type="password" id="reg-confirm" class="input-field" placeholder="Confirm password" required>
+                </div>
+                <div class="viewer-note">New accounts are registered with <strong>Viewer</strong> access.</div>
+                <button type="submit" class="btn-submit">Create Viewer Account</button>
+            </form>
+
+            <div id="statusMsg" class="status-msg"></div>
+        </section>
+    </main>
+
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            const authBox = document.getElementById("auth-box");
+            const tabLogin = document.getElementById("tab-login");
+            const tabReg = document.getElementById("tab-register");
+            const loginForm = document.getElementById("loginForm");
+            const regForm = document.getElementById("registerForm");
+            const heading = document.getElementById("auth-heading");
+            const statusMsg = document.getElementById("statusMsg");
+
+            function showStatus(text, isSuccess) {
+                statusMsg.className = "status-msg " + (isSuccess ? "success" : "error");
+                statusMsg.innerHTML = isSuccess
+                    ? `<span class="spinner"></span><span>${text}</span>`
+                    : `<span>${text}</span>`;
+            }
+
+            // Tab switching
+            tabLogin.addEventListener("click", () => {
+                tabLogin.classList.add("active"); tabReg.classList.remove("active");
+                loginForm.classList.add("active"); regForm.classList.remove("active");
+                heading.textContent = "Sign In";
+                statusMsg.className = "status-msg";
+            });
+            tabReg.addEventListener("click", () => {
+                tabReg.classList.add("active"); tabLogin.classList.remove("active");
+                regForm.classList.add("active"); loginForm.classList.remove("active");
+                heading.textContent = "Create Account";
+                statusMsg.className = "status-msg";
+            });
+
+            // 3D Mouse Tilt Effect
+            authBox.addEventListener("mousemove", (e) => {
+                const rect = authBox.getBoundingClientRect();
+                const px = (e.clientX - rect.left - rect.width / 2) / (rect.width / 2);
+                const py = (e.clientY - rect.top - rect.height / 2) / (rect.height / 2);
+                const maxTilt = 10;
+                authBox.style.setProperty("--tilt-x", `${-py * maxTilt}deg`);
+                authBox.style.setProperty("--tilt-y", `${px * maxTilt}deg`);
+                authBox.classList.add("tilt");
+            });
+            authBox.addEventListener("mouseleave", () => {
+                authBox.style.setProperty("--tilt-x", "0deg");
+                authBox.style.setProperty("--tilt-y", "0deg");
+                authBox.classList.remove("tilt");
+            });
+
+            // Interactive Particle Canvas (with click/drag burst)
+            const canvas = document.querySelector(".particles");
+            const ctx = canvas.getContext("2d");
+            let particles = [];
+
+            function resizeCanvas() {
+                canvas.width = window.innerWidth;
+                canvas.height = window.innerHeight;
+            }
+            function createParticles() {
+                particles = [];
+                for (let i = 0; i < 36; i++) {
+                    particles.push({
+                        x: Math.random() * canvas.width,
+                        y: Math.random() * canvas.height,
+                        r: 1.5 + Math.random() * 2.5,
+                        dx: (Math.random() - 0.5) * 0.65,
+                        dy: (Math.random() - 0.5) * 0.65,
+                        color: Math.random() > 0.4 ? "#38bdf8" : "#10b981",
+                        alpha: 0.25 + Math.random() * 0.45,
+                    });
+                }
+            }
+            resizeCanvas();
+            createParticles();
+            window.addEventListener("resize", () => { resizeCanvas(); createParticles(); });
+
+            let isDragging = false;
+            canvas.addEventListener("mousedown", () => (isDragging = true));
+            canvas.addEventListener("mouseup", () => (isDragging = false));
+            canvas.addEventListener("mouseleave", () => (isDragging = false));
+            canvas.addEventListener("mousemove", (e) => {
+                if (!isDragging) return;
+                for (let i = 0; i < 3; i++) {
+                    particles.push({
+                        x: e.clientX,
+                        y: e.clientY,
+                        r: 1.5 + Math.random() * 3,
+                        dx: (Math.random() - 0.5) * 1.2,
+                        dy: (Math.random() - 0.5) * 1.2,
+                        color: Math.random() > 0.4 ? "#38bdf8" : "#10b981",
+                        alpha: 0.4 + Math.random() * 0.4,
+                    });
+                    if (particles.length > 140) particles.shift();
+                }
+            });
+
+            function drawParticles() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                for (const p of particles) {
+                    ctx.save();
+                    ctx.globalAlpha = p.alpha;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.r, 0, 2 * Math.PI);
+                    ctx.fillStyle = p.color;
+                    ctx.shadowColor = p.color;
+                    ctx.shadowBlur = 14;
+                    ctx.fill();
+                    ctx.restore();
+                    p.x += p.dx;
+                    p.y += p.dy;
+                    if (p.x < 0 || p.x > canvas.width) p.dx *= -1;
+                    if (p.y < 0 || p.y > canvas.height) p.dy *= -1;
+                }
+                requestAnimationFrame(drawParticles);
+            }
+            drawParticles();
+
+            // Enter-key smart navigation
+            [loginForm, regForm].forEach((form) => {
+                const inputs = Array.from(form.querySelectorAll("input"));
+                inputs.forEach((inp, idx) => {
+                    inp.addEventListener("keydown", (e) => {
+                        if (e.key === "Enter") {
+                            e.preventDefault();
+                            if (idx < inputs.length - 1) inputs[idx + 1].focus();
+                            else form.requestSubmit();
+                        }
+                    });
+                });
+            });
+
+            // Login Submit
+            loginForm.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const username = document.getElementById("login-username").value.trim();
+                const password = document.getElementById("login-password").value;
+                if (!username || !password) {
+                    showStatus("Please fill in all fields.", false);
+                    return;
+                }
+                try {
+                    const res = await fetch("/api/auth/login", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ username, password }),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        showStatus(data.detail || "Invalid username or password.", false);
+                        document.getElementById("login-password").value = "";
+                        return;
+                    }
+                    localStorage.setItem("access_token", data.access_token);
+                    document.cookie = `access_token=${data.access_token}; Path=/; SameSite=Lax; max-age=3600`;
+                    showStatus("Login successful! Redirecting to Command Center...", true);
+                    setTimeout(() => { window.location.href = "/dashboard"; }, 900);
+                } catch (_) {
+                    showStatus("Error connecting to server.", false);
+                }
+            });
+
+            // Register Submit (Viewer Only)
+            regForm.addEventListener("submit", async (e) => {
+                e.preventDefault();
+                const username = document.getElementById("reg-username").value.trim();
+                const password = document.getElementById("reg-password").value;
+                const confirm = document.getElementById("reg-confirm").value;
+
+                if (username.length < 4) {
+                    showStatus("Username must be at least 4 characters long.", false);
+                    return;
+                }
+                if (password.length < 4) {
+                    showStatus("Password must be at least 4 characters long.", false);
+                    return;
+                }
+                if (password !== confirm) {
+                    showStatus("Passwords do not match.", false);
+                    return;
+                }
+
+                try {
+                    const res = await fetch("/api/auth/register", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ username, password, role: "user" }),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) {
+                        showStatus(data.detail || "Registration failed.", false);
+                        return;
+                    }
+                    localStorage.setItem("access_token", data.access_token);
+                    document.cookie = `access_token=${data.access_token}; Path=/; SameSite=Lax; max-age=3600`;
+                    showStatus("Viewer account created! Redirecting to Command Center...", true);
+                    setTimeout(() => { window.location.href = "/dashboard"; }, 1100);
+                } catch (_) {
+                    showStatus("Error connecting to server.", false);
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Audit Reports &amp; Forecasting</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <script src="/static/js/chart.umd.min.js"></script>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+
+    <main class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;margin-bottom:1.25rem;">
+            <div>
+                <h1>Audit Reports &amp; Occupancy Forecasting</h1>
+                <p class="lead" style="margin-bottom:0;">15-minute trend forecasting, filterable telemetry/incident logs, and CSV/JSON audit exports.</p>
+            </div>
+            <div style="display:flex;gap:0.6rem;">
+                <a href="/api/reports/export.csv" class="btn-primary">Export CSV</a>
+                <a href="/api/reports/export.json" class="btn-secondary">Export JSON</a>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+                <h2 style="margin-bottom:0;">15-Minute Occupancy Trend Forecast</h2>
+                <span id="forecast-badge" style="font-family:Consolas,monospace;color:var(--accent);font-size:0.86rem;">TREND: STABLE</span>
+            </div>
+            <div style="height:260px;">
+                <canvas id="forecast-chart"></canvas>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>Filterable Telemetry &amp; Security Incident Audit Log</h2>
+            <div style="display:flex;gap:0.75rem;flex-wrap:wrap;margin-bottom:1rem;">
+                <input type="text" id="filter-zone" placeholder="Filter Zone (e.g. ZONE_A)" style="padding:0.45rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);">
+                <input type="text" id="filter-node" placeholder="Filter Node (e.g. WIN_LAPTOP_01)" style="padding:0.45rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);">
+                <select id="filter-status" style="padding:0.45rem 0.75rem;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);">
+                    <option value="">All Incidents</option>
+                    <option value="unacknowledged">Unacknowledged</option>
+                    <option value="acknowledged">Acknowledged</option>
+                </select>
+                <button class="btn-primary" id="btn-apply-filter">Apply Filter</button>
+            </div>
+
+            <div class="grid-2">
+                <div>
+                    <h3 style="font-size:0.95rem;margin-bottom:0.5rem;color:var(--muted);">Recent Telemetry</h3>
+                    <table class="clean-table">
+                        <thead><tr><th>Time</th><th>Zone</th><th>Node</th><th>RSSI</th></tr></thead>
+                        <tbody id="rep-tel-tbody"></tbody>
+                    </table>
+                </div>
+                <div>
+                    <h3 style="font-size:0.95rem;margin-bottom:0.5rem;color:var(--muted);">Security Incidents</h3>
+                    <table class="clean-table">
+                        <thead><tr><th>Time</th><th>Zone</th><th>Description</th><th>Ack</th></tr></thead>
+                        <tbody id="rep-inc-tbody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };
+    </script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            let fChart = null;
+
+            async function loadForecast() {
+                const res = await fetch("/api/reports/forecast");
+                if (!res.ok) return;
+                const data = await res.json();
+                document.getElementById("forecast-badge").textContent = `TREND: ${String(data.trend).toUpperCase()}`;
+
+                const ctx = document.getElementById("forecast-chart");
+                if (!ctx || typeof Chart === "undefined") return;
+                const labels = (data.forecast_15m || []).map((p) => p.minute);
+                const vals = (data.forecast_15m || []).map((p) => p.predicted_occupancy);
+
+                if (fChart) fChart.destroy();
+                fChart = new Chart(ctx, {
+                    type: "line",
+                    data: {
+                        labels,
+                        datasets: [{
+                            label: "Predicted Occupancy (0-5)",
+                            data: vals,
+                            borderColor: "#38bdf8",
+                            backgroundColor: "rgba(56, 189, 248, 0.14)",
+                            fill: true,
+                            tension: 0.25,
+                        }],
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { labels: { color: "#e2e8f0" } } },
+                        scales: {
+                            x: { ticks: { color: "#94a3b8" } },
+                            y: { min: 0, max: 5, ticks: { color: "#94a3b8", stepSize: 1 }, grid: { color: "rgba(255,255,255,0.06)" } },
+                        },
+                    },
+                });
+            }
+
+            async function loadAuditData() {
+                const z = document.getElementById("filter-zone").value.trim();
+                const n = document.getElementById("filter-node").value.trim();
+                const s = document.getElementById("filter-status").value;
+                const qs = new URLSearchParams();
+                if (z) qs.set("zone_id", z);
+                if (n) qs.set("node_id", n);
+                if (s) qs.set("status", s);
+
+                const res = await fetch(`/api/reports/data?${qs.toString()}`);
+                if (!res.ok) return;
+                const data = await res.json();
+
+                document.getElementById("rep-tel-tbody").innerHTML = (data.telemetry || []).slice(0, 20).map((t) => `<tr>
+                    <td>${t.timestamp ? new Date(t.timestamp).toLocaleTimeString() : "—"}</td>
+                    <td>${t.zone_id}</td>
+                    <td>${t.node_id}</td>
+                    <td>${t.rssi} dBm</td>
+                </tr>`).join("") || '<tr><td colspan="4" style="color:var(--muted);">No telemetry rows.</td></tr>';
+
+                document.getElementById("rep-inc-tbody").innerHTML = (data.incidents || []).slice(0, 20).map((i) => `<tr>
+                    <td>${i.timestamp ? new Date(i.timestamp).toLocaleTimeString() : "—"}</td>
+                    <td>${i.zone_id}</td>
+                    <td>${i.description}</td>
+                    <td>${i.acknowledged ? "Yes" : "No"}</td>
+                </tr>`).join("") || '<tr><td colspan="4" style="color:var(--muted);">No incident rows.</td></tr>';
+            }
+
+            document.getElementById("btn-apply-filter").addEventListener("click", loadAuditData);
+            loadForecast();
+            loadAuditData();
+        })();
+    </script>
+</body>
+</html>

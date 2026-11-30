@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SpatialGrid — Mobile Edge Sensor</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .edge-wrap {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1.25rem;
+        }
+        .edge-card {
+            width: 100%;
+            max-width: 420px;
+            padding: 1.75rem;
+        }
+        .edge-title {
+            font-size: 1.45rem;
+            font-weight: 800;
+            background: linear-gradient(135deg, var(--accent-cyan), var(--accent-green));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 0.25rem;
+        }
+        .edge-sub {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-bottom: 1.25rem;
+        }
+        .edge-form {
+            display: flex;
+            flex-direction: column;
+            gap: 0.9rem;
+        }
+        .edge-field label {
+            display: block;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            margin-bottom: 0.3rem;
+        }
+        .edge-field input {
+            width: 100%;
+            padding: 0.7rem 0.9rem;
+            background: rgba(0, 15, 30, 0.7);
+            border: 1px solid rgba(0, 240, 255, 0.2);
+            border-radius: 6px;
+            color: var(--text);
+            font-family: var(--font-mono);
+            font-size: 0.95rem;
+        }
+        .edge-stats {
+            margin-top: 1.25rem;
+            padding: 1rem;
+            background: rgba(0, 15, 30, 0.55);
+            border: 1px solid rgba(0, 240, 255, 0.15);
+            border-radius: 8px;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+        .edge-row {
+            display: flex;
+            justify-content: space-between;
+        }
+        .edge-val { color: var(--accent-cyan); font-weight: 700; }
+    </style>
+</head>
+<body>
+    <div class="cyber-grid-bg"></div>
+    <div id="sg-navbar-mount"></div>
+    <div class="edge-wrap">
+        <div class="glass-card edge-card">
+            <div class="edge-title">◈ SpatialGrid Mobile Edge</div>
+            <div class="edge-sub">Zero-install Wi-Fi link telemetry sensor (no Termux needed)</div>
+
+            <div class="edge-form">
+                <div class="edge-field">
+                    <label for="edge-zone">Zone ID</label>
+                    <input type="text" id="edge-zone" value="{{ zone_id }}">
+                </div>
+                <div class="edge-field">
+                    <label for="edge-node">Device / Node ID</label>
+                    <input type="text" id="edge-node" value="{{ node_id }}">
+                </div>
+                <button class="btn btn-cyan" id="btn-toggle-edge">▶ Start Streaming</button>
+            </div>
+
+            <div class="edge-stats">
+                <div class="edge-row"><span>Status:</span><span class="edge-val" id="edge-status">IDLE</span></div>
+                <div class="edge-row"><span>Link RTT:</span><span class="edge-val" id="edge-rtt">— ms</span></div>
+                <div class="edge-row"><span>Est. Signal:</span><span class="edge-val" id="edge-rssi">— dBm</span></div>
+                <div class="edge-row"><span>Packets Sent:</span><span class="edge-val" id="edge-count">0</span></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            let running = false;
+            let timer = null;
+            let sent = 0;
+            let baselineRtt = null;
+
+            const btn = document.getElementById("btn-toggle-edge");
+            const statusEl = document.getElementById("edge-status");
+            const rttEl = document.getElementById("edge-rtt");
+            const rssiEl = document.getElementById("edge-rssi");
+            const countEl = document.getElementById("edge-count");
+
+            async function sampleAndSend() {
+                if (!running) return;
+                const zone = document.getElementById("edge-zone").value.trim().toUpperCase() || "ZONE_B";
+                const node = document.getElementById("edge-node").value.trim().toUpperCase() || "PHONE_01";
+
+                try {
+                    const t0 = performance.now();
+                    await fetch("/api/edge-probe?t=" + Date.now(), { cache: "no-store" });
+                    const rtt = performance.now() - t0;
+
+                    if (baselineRtt === null) baselineRtt = rtt;
+                    // Map Wi-Fi link RTT & attenuation spikes into physical dBm-equivalent (-48 baseline)
+                    const deltaMs = Math.max(0, rtt - baselineRtt);
+                    const pseudoRssi = Number((-48.0 - Math.min(25.0, deltaMs * 0.25)).toFixed(2));
+
+                    const res = await fetch("/api/telemetry", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            zone_id: zone,
+                            node_id: node,
+                            rssi: pseudoRssi,
+                            timestamp: new Date().toISOString(),
+                        }),
+                    });
+
+                    if (res.ok) {
+                        sent += 1;
+                        statusEl.textContent = "STREAMING";
+                        statusEl.style.color = "var(--accent-green)";
+                        rttEl.textContent = rtt.toFixed(1) + " ms";
+                        rssiEl.textContent = pseudoRssi + " dBm";
+                        countEl.textContent = sent;
+                    }
+                } catch (err) {
+                    statusEl.textContent = "RETRYING";
+                    statusEl.style.color = "var(--accent-amber)";
+                }
+
+                if (running) {
+                    timer = setTimeout(sampleAndSend, 1000);
+                }
+            }
+
+            btn.addEventListener("click", () => {
+                running = !running;
+                if (running) {
+                    baselineRtt = null;
+                    btn.textContent = "⏹ Stop Streaming";
+                    btn.classList.remove("btn-cyan");
+                    btn.classList.add("btn-danger");
+                    sampleAndSend();
+                } else {
+                    clearTimeout(timer);
+                    btn.textContent = "▶ Start Streaming";
+                    btn.classList.remove("btn-danger");
+                    btn.classList.add("btn-cyan");
+                    statusEl.textContent = "STOPPED";
+                    statusEl.style.color = "var(--text-muted)";
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Multi-BSSID Triangulation</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <script src="/static/js/plotly.min.js"></script>
+    <style>
+        .inp {
+            padding: 0.45rem 0.65rem;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            color: var(--text);
+            font-size: 0.86rem;
+        }
+    </style>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+    <main class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;margin-bottom:1.25rem;">
+            <div>
+                <h1>Multi-BSSID Wi-Fi Triangulation</h1>
+                <p class="lead" style="margin-bottom:0;">
+                    Track RSSI across 3+ nearby Wi-Fi routers simultaneously (without connecting to them) for indoor localization.
+                </p>
+            </div>
+            <label style="display:flex;align-items:center;gap:0.6rem;background:var(--surface);border:1px solid var(--border);padding:0.55rem 0.9rem;border-radius:8px;cursor:pointer;">
+                <input type="checkbox" id="tri-enabled">
+                <strong id="tri-toggle-label">OFF</strong>
+            </label>
+        </div>
+
+        <div class="grid-2">
+            <!-- Nearby Scanner -->
+            <div class="panel">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem;">
+                    <h2 style="margin-bottom:0;">1. Nearby Wi-Fi Routers (No Connection Needed)</h2>
+                    <button class="btn-primary" id="btn-scan-bssid">Scan Nearby Routers</button>
+                </div>
+                <table class="clean-table">
+                    <thead><tr><th>SSID</th><th>BSSID</th><th>RSSI</th><th>Action</th></tr></thead>
+                    <tbody id="scan-tbody">
+                        <tr><td colspan="4" style="color:var(--muted);">Click "Scan Nearby Routers" to discover APs in range.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Live 2D Triangulation Plot -->
+            <div class="panel">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+                    <h2 style="margin-bottom:0;">2. Live Localized Position</h2>
+                    <span id="tri-pos-label" style="font-family:Consolas,monospace;color:var(--accent);font-size:0.88rem;">Waiting for 3+ routers…</span>
+                </div>
+                <div id="tri-plot" style="width:100%;height:300px;"></div>
+            </div>
+        </div>
+
+        <!-- Configured Routers Editor -->
+        <div class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.75rem;margin-bottom:0.9rem;">
+                <h2 style="margin-bottom:0;">3. Tracked Routers &amp; Room Coordinates (UI Settings)</h2>
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                    <label style="font-size:0.82rem;color:var(--muted);">Path-Loss Exponent (n):</label>
+                    <input type="number" id="tri-n" class="inp" value="2.7" step="0.1" min="1.5" max="5.0" style="width:85px;">
+                    <button class="btn-primary" id="btn-save-tri">Save Router Config</button>
+                </div>
+            </div>
+
+            <div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-bottom:1rem;">
+                <input type="text" id="man-label" class="inp" placeholder="Router Label (e.g. Router_Hall)">
+                <input type="text" id="man-bssid" class="inp" placeholder="BSSID (aa:bb:cc:dd:ee:ff)">
+                <input type="number" id="man-x" class="inp" placeholder="X (0-9)" value="2" min="0" max="9" step="0.5" style="width:90px;">
+                <input type="number" id="man-y" class="inp" placeholder="Y (0-9)" value="2" min="0" max="9" step="0.5" style="width:90px;">
+                <input type="number" id="man-tx" class="inp" placeholder="Tx dBm" value="-40" style="width:95px;">
+                <button class="btn-secondary" id="btn-add-manual">+ Add Router Manually</button>
+            </div>
+
+            <table class="clean-table">
+                <thead><tr><th>Label</th><th>BSSID</th><th>Room X (0-9)</th><th>Room Y (0-9)</th><th>Tx @ 1m (dBm)</th><th>Live RSSI</th><th>Est. Dist</th><th>Remove</th></tr></thead>
+                <tbody id="tri-routers-tbody">
+                    <tr><td colspan="8" style="color:var(--muted);">No routers configured yet. Scan nearby routers or add manually above.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+
+    <script>window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };</script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            const headers = () => {
+                const t = localStorage.getItem("access_token");
+                return t ? { Authorization: `Bearer ${t}` } : {};
+            };
+            let routers = [];
+            const chk = document.getElementById("tri-enabled");
+            const lbl = document.getElementById("tri-toggle-label");
+
+            function renderConfigured(liveRouters) {
+                const liveMap = {};
+                (liveRouters || []).forEach((r) => { liveMap[r.bssid] = r; });
+                const tbody = document.getElementById("tri-routers-tbody");
+                if (!routers.length) {
+                    tbody.innerHTML = '<tr><td colspan="8" style="color:var(--muted);">No routers configured yet.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = routers.map((r, idx) => {
+                    const live = liveMap[r.bssid] || {};
+                    const rssiTxt = live.rssi_dbm !== null && live.rssi_dbm !== undefined ? `${live.rssi_dbm} dBm` : "—";
+                    const distTxt = live.distance_m !== null && live.distance_m !== undefined ? `${live.distance_m} m` : "—";
+                    return `<tr>
+                        <td><input type="text" class="inp" value="${r.label || ""}" onchange="updRouter(${idx}, 'label', this.value)" style="width:130px;"></td>
+                        <td><code>${r.bssid}</code></td>
+                        <td><input type="number" class="inp" value="${r.x}" min="0" max="9" step="0.5" onchange="updRouter(${idx}, 'x', parseFloat(this.value))" style="width:75px;"></td>
+                        <td><input type="number" class="inp" value="${r.y}" min="0" max="9" step="0.5" onchange="updRouter(${idx}, 'y', parseFloat(this.value))" style="width:75px;"></td>
+                        <td><input type="number" class="inp" value="${r.tx_power ?? -40}" onchange="updRouter(${idx}, 'tx_power', parseFloat(this.value))" style="width:80px;"></td>
+                        <td>${rssiTxt}</td>
+                        <td>${distTxt}</td>
+                        <td><button class="btn-secondary" onclick="remRouter(${idx})">Remove</button></td>
+                    </tr>`;
+                }).join("");
+            }
+
+            function renderPlot(liveRouters, estPos) {
+                const el = document.getElementById("tri-plot");
+                if (!el || typeof Plotly === "undefined") return;
+                const traces = [{
+                    x: (liveRouters || []).map((r) => r.x),
+                    y: (liveRouters || []).map((r) => r.y),
+                    text: (liveRouters || []).map((r) => `${r.label} (${r.rssi_dbm ?? "?"} dBm)`),
+                    mode: "markers+text",
+                    textposition: "top center",
+                    name: "Wi-Fi Routers",
+                    marker: { size: 12, color: "#38bdf8", symbol: "triangle-up" },
+                    textfont: { color: "#e2e8f0", size: 11 },
+                }];
+                if (estPos) {
+                    traces.push({
+                        x: [estPos.x],
+                        y: [estPos.y],
+                        text: [`Target (${estPos.x}, ${estPos.y})`],
+                        mode: "markers+text",
+                        textposition: "bottom center",
+                        name: "Localized Position",
+                        marker: { size: 15, color: "#10b981", symbol: "circle" },
+                        textfont: { color: "#10b981", size: 12 },
+                    });
+                }
+                Plotly.react(el, traces, {
+                    paper_bgcolor: "rgba(0,0,0,0)",
+                    plot_bgcolor: "#0b1120",
+                    margin: { t: 15, r: 15, b: 35, l: 40 },
+                    xaxis: { range: [-0.5, 9.5], title: "Room X (m)", color: "#94a3b8", gridcolor: "#1e293b" },
+                    yaxis: { range: [-0.5, 9.5], title: "Room Y (m)", color: "#94a3b8", gridcolor: "#1e293b" },
+                    legend: { font: { color: "#e2e8f0" } },
+                }, { responsive: true, displayModeBar: false });
+            }
+
+            window.updRouter = (idx, field, val) => { routers[idx][field] = val; };
+            window.remRouter = (idx) => { routers.splice(idx, 1); saveConfig(); };
+            window.addScanned = (ssid, bssid, rssi) => {
+                if (!routers.some((r) => r.bssid === bssid)) {
+                    const coords = [[2, 2], [8, 2], [2, 8], [8, 8]][routers.length % 4];
+                    routers.push({ label: ssid, bssid, x: coords[0], y: coords[1], tx_power: -40 });
+                    saveConfig();
+                }
+            };
+
+            async function saveConfig() {
+                const res = await fetch("/api/admin/triangulation/config", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({
+                        enabled: chk.checked,
+                        path_loss_exponent: parseFloat(document.getElementById("tri-n").value || "2.7"),
+                        routers,
+                    }),
+                });
+                if (res.ok) {
+                    window.sgShowToast("Triangulation settings saved.");
+                    loadStatus();
+                }
+            }
+
+            async function loadStatus() {
+                const res = await fetch("/api/admin/triangulation/status", { headers: headers() });
+                if (!res.ok) return;
+                const d = await res.json();
+                chk.checked = d.enabled;
+                lbl.textContent = d.enabled ? "ON" : "OFF";
+                lbl.style.color = d.enabled ? "var(--green)" : "var(--muted)";
+                document.getElementById("tri-n").value = d.path_loss_exponent;
+                if (document.activeElement?.tagName !== "INPUT") {
+                    routers = d.configured_routers || [];
+                    renderConfigured(d.triangulation?.routers || []);
+                }
+                const est = d.triangulation?.estimated_position;
+                document.getElementById("tri-pos-label").textContent = est
+                    ? `Estimated Position: (${est.x}, ${est.y}) via ${est.active_routers} AP(s)`
+                    : (d.enabled ? "Waiting for matching BSSIDs…" : "Triangulation OFF");
+                renderPlot(d.triangulation?.routers || [], est);
+            }
+
+            document.getElementById("btn-scan-bssid").addEventListener("click", async () => {
+                const res = await fetch("/api/admin/triangulation/scan", { headers: headers() });
+                if (!res.ok) return;
+                const d = await res.json();
+                const list = d.networks || [];
+                document.getElementById("scan-tbody").innerHTML = list.length
+                    ? list.map((ap) => `<tr>
+                        <td>${ap.ssid}</td>
+                        <td><code>${ap.bssid}</code></td>
+                        <td>${ap.rssi_dbm} dBm (${ap.signal_pct}%)</td>
+                        <td><button class="btn-secondary" onclick="addScanned('${ap.ssid.replace(/'/g, "")}', '${ap.bssid}', ${ap.rssi_dbm})">+ Add</button></td>
+                    </tr>`).join("")
+                    : '<tr><td colspan="4" style="color:var(--muted);">No external Wi-Fi APs returned by netsh. Add routers manually below.</td></tr>';
+            });
+
+            document.getElementById("btn-add-manual").addEventListener("click", () => {
+                const bssid = document.getElementById("man-bssid").value.trim().toLowerCase();
+                if (!bssid) return;
+                routers.push({
+                    label: document.getElementById("man-label").value.trim() || bssid,
+                    bssid,
+                    x: parseFloat(document.getElementById("man-x").value || "2"),
+                    y: parseFloat(document.getElementById("man-y").value || "2"),
+                    tx_power: parseFloat(document.getElementById("man-tx").value || "-40"),
+                });
+                document.getElementById("man-bssid").value = "";
+                saveConfig();
+            });
+
+            chk.addEventListener("change", saveConfig);
+            document.getElementById("btn-save-tri").addEventListener("click", saveConfig);
+
+            loadStatus();
+            setInterval(loadStatus, 3000);
+        })();
+    </script>
+</body>
+</html>

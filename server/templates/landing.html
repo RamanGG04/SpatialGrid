@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Wi-Fi Signal Intelligence &amp; Spatial Occupancy</title>
+    <link rel="stylesheet" href="/static/css/portal.css?v=2">
+    <style>
+        .hero {
+            display: grid;
+            grid-template-columns: 1.15fr 1fr;
+            gap: 2.25rem;
+            align-items: center;
+            padding-bottom: 2.5rem;
+            border-bottom: 1px solid var(--border);
+        }
+        @media (max-width: 960px) { .hero { grid-template-columns: 1fr; } }
+        .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 0.75rem;
+        }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); display: inline-block; }
+        .hero h1 { font-size: 2.2rem; margin-bottom: 0.9rem; }
+        .hero p { color: var(--muted); margin-bottom: 1.5rem; }
+        .btn-row { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+
+        /* Live Status & Quick Control Card */
+        .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem; }
+        .stat-box { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.75rem 0.9rem; }
+        .stat-label { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; }
+        .stat-val { font-size: 1.25rem; font-weight: 700; margin-top: 0.2rem; font-family: Consolas, monospace; }
+        .quick-actions { display: flex; flex-wrap: wrap; gap: 0.55rem; margin-top: 0.9rem; }
+
+        /* Interactive Info Tabs */
+        .info-tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; flex-wrap: wrap; }
+        .info-tab-btn {
+            padding: 0.5rem 1rem;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: var(--surface);
+            color: var(--muted);
+            font-weight: 600;
+            font-size: 0.86rem;
+            cursor: pointer;
+        }
+        .info-tab-btn.active { border-color: var(--accent); color: var(--accent); background: rgba(56,189,248,0.1); }
+        .info-pane { display: none; }
+        .info-pane.active { display: block; }
+    </style>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+
+    <main class="container">
+        <section class="hero">
+            <div>
+                <div class="eyebrow">
+                    <span class="dot"></span>
+                    <span>Offline Local &amp; Cloud-Ready RF Telemetry Engine</span>
+                </div>
+                <h1>Device-free indoor occupancy monitoring using commodity Wi-Fi signals.</h1>
+                <p>
+                    SpatialGrid replaces camera-based surveillance with passive 2.4 GHz RSSI attenuation analysis.
+                    It ingests live signal telemetry from Windows laptops and smartphones, extracts time and FFT features,
+                    estimates room-scale occupancy, and renders 2D Kernel Density Estimation heatmaps.
+                </p>
+                <div class="btn-row">
+                    <a href="/architecture" class="btn-primary">Explore Architecture</a>
+                    <a href="/methodology" class="btn-secondary">RF Methodology</a>
+                    <a href="/edge" class="btn-secondary">Connect Smartphone</a>
+                </div>
+            </div>
+
+            <!-- Live Telemetry & Quick Control Card -->
+            <div class="panel" style="margin-bottom:0;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.85rem;">
+                    <strong>Engine Live Status &amp; Quick Controls</strong>
+                    <span id="live-pill" style="color:var(--green);font-family:Consolas,monospace;font-size:0.82rem;">SYNCING</span>
+                </div>
+                <div class="status-grid">
+                    <div class="stat-box"><div class="stat-label">Room State</div><div class="stat-val" id="home-room-status">—</div></div>
+                    <div class="stat-box"><div class="stat-label">Estimated People</div><div class="stat-val" id="home-people-count">0</div></div>
+                    <div class="stat-box"><div class="stat-label">Online Sensors</div><div class="stat-val" id="home-sensors">0 / 0</div></div>
+                    <div class="stat-box"><div class="stat-label">Security Mode</div><div class="stat-val" id="home-armed">Standby</div></div>
+                </div>
+                <div class="quick-actions">
+                    <button class="btn-primary" id="btn-home-calibrate">Calibrate Empty Room Baseline</button>
+                    <button class="btn-secondary" id="btn-home-arm">Arm / Disarm Security</button>
+                    <button class="btn-secondary" id="btn-home-copy-edge">Copy Mobile /edge URL</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Interactive Architecture / RF / Cloud Tabs -->
+        <section style="padding-top:2rem;">
+            <h2 style="font-size:1.25rem;margin-bottom:0.35rem;">Interactive Technical Explorer</h2>
+            <p style="color:var(--muted);font-size:0.9rem;margin-bottom:1.1rem;">Switch tabs to inspect architecture, live arXiv:2308.06773 RF metrics, or Docker/Cloud deployment commands.</p>
+
+            <div class="info-tabs">
+                <button class="info-tab-btn active" data-pane="pane-arch">Explore Architecture</button>
+                <button class="info-tab-btn" data-pane="pane-rf">RF Methodology &amp; Live Metrics</button>
+                <button class="info-tab-btn" data-pane="pane-cloud">Setup &amp; Cloud Deploy</button>
+            </div>
+
+            <div class="panel info-pane active" id="pane-arch">
+                <h2>Modular Pipeline Architecture</h2>
+                <p style="color:var(--muted);font-size:0.9rem;margin-bottom:0.9rem;">
+                    Edge collectors (Windows <code>netsh wlan</code>, Android Termux/ADB, or Mobile Browser <code>/edge</code>) stream timestamped JSON telemetry to FastAPI.
+                    A 60-sample sliding window feeds FFT &amp; time-domain extractors, scikit-learn models, and a 10&times;10 Gaussian KDE heatmap broadcaster.
+                </p>
+                <a href="/architecture" class="btn-secondary">Open Full Architecture Page &rarr;</a>
+            </div>
+
+            <div class="panel info-pane" id="pane-rf">
+                <h2>RF Feature Extraction &amp; Validation Metrics (arXiv:2308.06773)</h2>
+                <p style="color:var(--muted);font-size:0.9rem;margin-bottom:0.9rem;">
+                    Time-domain (<code>baseline_drop</code>, <code>std</code>, <code>iqr</code>) + Frequency-domain (<code>fft_dominant_freq_power</code>, <code>spectral_variance</code>)
+                    evaluated on a 400-sample validation split:
+                </p>
+                <div class="grid-4" style="margin-bottom:1rem;">
+                    <div class="stat-box"><div class="stat-label">Presence Accuracy</div><div class="stat-val" id="rf-acc">—</div></div>
+                    <div class="stat-box"><div class="stat-label">F1-Score</div><div class="stat-val" id="rf-f1">—</div></div>
+                    <div class="stat-box"><div class="stat-label">Counting MAE</div><div class="stat-val" id="rf-mae">—</div></div>
+                    <div class="stat-box"><div class="stat-label">Counting RMSE</div><div class="stat-val" id="rf-rmse">—</div></div>
+                </div>
+                <a href="/methodology" class="btn-secondary">Open Full Methodology Page &rarr;</a>
+            </div>
+
+            <div class="panel info-pane" id="pane-cloud">
+                <h2>Docker &amp; Cloud Deployment</h2>
+                <p style="color:var(--muted);font-size:0.9rem;">Deploy FastAPI + PostgreSQL 16 in one command on Docker or AWS EC2:</p>
+<pre>docker compose up -d --build</pre>
+                <a href="/docs" class="btn-secondary">Open Full Setup &amp; API Docs &rarr;</a>
+            </div>
+        </section>
+    </main>
+
+    <footer class="portal-footer">
+        <span>SpatialGrid &mdash; Privacy-First Wi-Fi Signal Intelligence</span>
+        <span>Device-Free Occupancy &amp; Spatial Analytics</span>
+    </footer>
+
+    <script src="/static/components/navbar.js?v=2"></script>
+    <script>
+        (function () {
+            function authHeaders() {
+                const t = localStorage.getItem("access_token");
+                return t ? { Authorization: `Bearer ${t}` } : {};
+            }
+
+            // Quick Controls
+            document.getElementById("btn-home-calibrate").addEventListener("click", async () => {
+                const res = await fetch("/api/calibration/reset", { method: "POST", headers: authHeaders() });
+                if (res.ok) window.sgShowToast("Empty-room baseline calibrated.");
+                else window.sgShowToast("Sign in as Admin via the top navbar to calibrate.");
+            });
+
+            document.getElementById("btn-home-arm").addEventListener("click", async () => {
+                const res = await fetch("/api/admin/security-mode", { method: "POST", headers: authHeaders() });
+                if (res.ok) {
+                    const d = await res.json();
+                    window.sgShowToast(d.armed ? "Security Mode ARMED" : "Security Mode Disarmed");
+                    refreshHomeSnapshot();
+                } else {
+                    window.sgShowToast("Sign in as Admin via the top navbar to toggle Security Mode.");
+                }
+            });
+
+            document.getElementById("btn-home-copy-edge").addEventListener("click", async () => {
+                try {
+                    const res = await fetch("/api/nodes");
+                    const info = await res.json();
+                    const url = `${info.edge_base_url}?zone=ZONE_B&node=PHONE_01`;
+                    await navigator.clipboard?.writeText(url);
+                    window.sgShowToast(`Copied: ${url}`);
+                } catch (_) {
+                    window.sgShowToast("Open /edge on your smartphone browser.");
+                }
+            });
+
+            // Info Tabs
+            document.querySelectorAll(".info-tab-btn").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    document.querySelectorAll(".info-tab-btn").forEach((b) => b.classList.remove("active"));
+                    document.querySelectorAll(".info-pane").forEach((p) => p.classList.remove("active"));
+                    btn.classList.add("active");
+                    document.getElementById(btn.dataset.pane)?.classList.add("active");
+                });
+            });
+
+            // Live status & RF metrics
+            async function refreshHomeSnapshot() {
+                try {
+                    const res = await fetch("/api/status");
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const zones = data.zones || [];
+                    const occ = data.total_occupancy || 0;
+                    const anyOcc = zones.some(z => z.presence);
+                    const allNodes = zones.flatMap(z => z.nodes || []);
+                    const online = allNodes.filter(n => n.online).length;
+
+                    document.getElementById("home-room-status").textContent = anyOcc ? "Occupied" : "Empty";
+                    document.getElementById("home-room-status").style.color = anyOcc ? "var(--green)" : "var(--accent)";
+                    document.getElementById("home-people-count").textContent = occ;
+                    document.getElementById("home-sensors").textContent = `${online} / ${allNodes.length}`;
+                    document.getElementById("home-armed").textContent = data.armed ? "Armed" : "Standby";
+                    document.getElementById("home-armed").style.color = data.armed ? "var(--red)" : "var(--text)";
+                    document.getElementById("live-pill").textContent = "LIVE";
+                } catch (_) {
+                    document.getElementById("live-pill").textContent = "OFFLINE";
+                }
+            }
+
+            fetch("/api/analytics/model-metrics")
+                .then((r) => (r.ok ? r.json() : null))
+                .then((p) => {
+                    if (!p || !p.metrics) return;
+                    document.getElementById("rf-acc").textContent = (p.metrics.accuracy * 100).toFixed(1) + "%";
+                    document.getElementById("rf-f1").textContent = (p.metrics.f1 * 100).toFixed(1) + "%";
+                    document.getElementById("rf-mae").textContent = p.metrics.mae;
+                    document.getElementById("rf-rmse").textContent = p.metrics.rmse;
+                })
+                .catch(() => {});
+
+            refreshHomeSnapshot();
+            setInterval(refreshHomeSnapshot, 2500);
+        })();
+    </script>
+</body>
+</html>

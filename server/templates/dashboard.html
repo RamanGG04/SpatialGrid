@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Command Center</title>
+    <link rel="stylesheet" href="/static/css/portal.css?v=2">
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="/static/js/plotly.min.js"></script>
+    <script src="/static/js/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="cyber-grid-bg"></div>
+    <div id="sg-navbar-mount"></div>
+
+    <!-- ===== Security Alert Banner ===== -->
+    <div class="security-banner" id="security-banner" style="display:none;">
+        <strong>SECURITY MODE ARMED</strong> — Intrusion sensitivity active. Alerts trigger when occupancy is detected.
+    </div>
+
+    <main class="dashboard-main">
+
+        <!-- ===== KPI Cards Row ===== -->
+        <section class="kpi-row">
+            <div class="kpi-card">
+                <div class="kpi-label">Room Status</div>
+                <div class="kpi-value" id="kpi-room-status">
+                    <span class="badge badge-muted">—</span>
+                </div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Live People Count</div>
+                <div class="kpi-value kpi-big" id="kpi-people-count">0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Connected Sensors</div>
+                <div class="kpi-value" id="kpi-sensors">
+                    <span id="kpi-sensors-online">0</span>
+                    <span class="kpi-sub">/ <span id="kpi-sensors-total">0</span></span>
+                </div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Peak Signal Drop</div>
+                <div class="kpi-value" id="kpi-signal-drop">0 <span class="kpi-unit">dBm</span></div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Detected Anomalies</div>
+                <div class="kpi-value" id="kpi-anomalies">
+                    <span id="kpi-anomaly-count">0</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===== Main Grid: Heatmap + Time-Series ===== -->
+        <section class="main-grid">
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>2D Spatial Activity Heatmap</h3>
+                    <div style="display:flex;align-items:center;gap:0.5rem;">
+                        <a href="/api/heatmap/export.pdf" class="btn btn-sm btn-outline" id="btn-heatmap-pdf">Download PDF (Color)</a>
+                        <span class="badge badge-cyan" id="heatmap-status">LIVE</span>
+                    </div>
+                </div>
+                <div class="panel-body">
+                    <div id="heatmap-plot" style="width:100%;height:400px;"></div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>Live RSSI &amp; Occupancy</h3>
+                    <span class="badge badge-green" id="chart-status">STREAMING</span>
+                </div>
+                <div class="panel-body">
+                    <canvas id="timeseries-chart" style="width:100%;height:400px;"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===== Sensor Health Table ===== -->
+        <section class="panel full-width">
+            <div class="panel-header">
+                <h3>Sensor Health</h3>
+                {% if user_role == "admin" %}
+                <button class="btn btn-sm btn-cyan" id="btn-add-node">+ Add Node / Phone</button>
+                {% endif %}
+            </div>
+            <div class="panel-body table-wrap">
+                <table class="data-table" id="sensor-table">
+                    <thead>
+                        <tr>
+                            <th>Zone ID</th>
+                            <th>Node ID</th>
+                            <th>Live RSSI (dBm)</th>
+                            <th>Rolling Std Dev</th>
+                            <th>Attenuation Drop</th>
+                            <th>Sampling Rate (Hz)</th>
+                            <th>Status</th>
+                            <th>Last Seen</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sensor-tbody">
+                        <tr><td colspan="8" class="empty-row">Waiting for sensor data…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- ===== Smart Building Panel ===== -->
+        <section class="panel full-width">
+            <div class="panel-header">
+                <h3>Smart Building — Energy &amp; Movement</h3>
+            </div>
+            <div class="panel-body">
+                <div class="building-grid">
+                    <!-- Energy Status Cards -->
+                    <div class="building-section">
+                        <h4 class="section-title">Zone Energy Status</h4>
+                        <div class="energy-cards" id="energy-cards">
+                            <div class="energy-card eco" data-zone="ZONE_A">
+                                <div class="energy-zone">ZONE_A</div>
+                                <div class="energy-status">Eco Standby</div>
+                                <div class="energy-savings">~0 W saved</div>
+                            </div>
+                            <div class="energy-card eco" data-zone="ZONE_B">
+                                <div class="energy-zone">ZONE_B</div>
+                                <div class="energy-status">Eco Standby</div>
+                                <div class="energy-savings">~0 W saved</div>
+                            </div>
+                            <div class="energy-card eco" data-zone="ZONE_C">
+                                <div class="energy-zone">ZONE_C</div>
+                                <div class="energy-status">Eco Standby</div>
+                                <div class="energy-savings">~0 W saved</div>
+                            </div>
+                            <div class="energy-card eco" data-zone="ZONE_D">
+                                <div class="energy-zone">ZONE_D</div>
+                                <div class="energy-status">Eco Standby</div>
+                                <div class="energy-savings">~0 W saved</div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Movement Log -->
+                    <div class="building-section">
+                        <h4 class="section-title">Cross-Zone Movement (Last 10)</h4>
+                        <ul class="movement-log" id="movement-log">
+                            <li class="empty-row">No movement events yet</li>
+                        </ul>
+                    </div>
+                    <!-- Dwell Time -->
+                    <div class="building-section">
+                        <h4 class="section-title">Dwell Time per Zone</h4>
+                        <div class="dwell-list" id="dwell-list">
+                            <div class="dwell-item"><span class="dwell-zone">ZONE_A</span><div class="dwell-bar-wrap"><div class="dwell-bar" style="width:0%"></div></div><span class="dwell-val">0s</span></div>
+                            <div class="dwell-item"><span class="dwell-zone">ZONE_B</span><div class="dwell-bar-wrap"><div class="dwell-bar" style="width:0%"></div></div><span class="dwell-val">0s</span></div>
+                            <div class="dwell-item"><span class="dwell-zone">ZONE_C</span><div class="dwell-bar-wrap"><div class="dwell-bar" style="width:0%"></div></div><span class="dwell-val">0s</span></div>
+                            <div class="dwell-item"><span class="dwell-zone">ZONE_D</span><div class="dwell-bar-wrap"><div class="dwell-bar" style="width:0%"></div></div><span class="dwell-val">0s</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===== Forecasting Panel ===== -->
+        <section class="panel full-width">
+            <div class="panel-header">
+                <h3>Occupancy Forecast</h3>
+            </div>
+            <div class="panel-body forecast-body">
+                <div class="forecast-item">
+                    <div class="forecast-label">Trend</div>
+                    <div class="forecast-value" id="forecast-trend">→ Stable</div>
+                </div>
+                <div class="forecast-item">
+                    <div class="forecast-label">Next Predicted Occupancy</div>
+                    <div class="forecast-value kpi-big" id="forecast-next">0</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ===== Admin Controls (conditionally shown) ===== -->
+        {% if user_role == "admin" %}
+        <section class="panel full-width admin-panel">
+            <div class="panel-header">
+                <h3>Admin Controls &amp; Automations</h3>
+                <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+                    <a href="/admin" class="btn btn-sm btn-cyan">Admin Center</a>
+                    <a href="/crowd-guard" class="btn btn-sm btn-outline">Crowd Guard</a>
+                    <a href="/cleaning-trigger" class="btn btn-sm btn-outline">Cleaning Trigger</a>
+                    <a href="/night-watch" class="btn btn-sm btn-outline">Night Watch</a>
+                    <a href="/safety-check" class="btn btn-sm btn-outline">Safety Check</a>
+                    <a href="/triangulation" class="btn btn-sm btn-outline">Triangulation</a>
+                </div>
+            </div>
+            <div class="panel-body admin-controls">
+                <button class="btn btn-cyan" id="btn-calibrate">Calibrate Baseline (Zero Room)</button>
+                <div class="toggle-wrap">
+                    <label class="toggle-label" for="toggle-security">Security Mode</label>
+                    <label class="toggle-switch">
+                        <input type="checkbox" id="toggle-security">
+                        <span class="toggle-slider"></span>
+                    </label>
+                </div>
+                <button class="btn btn-cyan" id="btn-sim-start">Start Simulator <span class="badge badge-amber badge-sm">SIMULATED</span></button>
+                <button class="btn btn-outline" id="btn-sim-stop">Stop Simulator</button>
+                <button class="btn btn-outline" id="btn-export">Export CSV</button>
+                <button class="btn btn-danger" id="btn-clear">Clear Data</button>
+            </div>
+            <div class="panel-body" style="border-top:1px solid rgba(0,240,255,0.12);display:flex;flex-wrap:wrap;gap:1.5rem;align-items:end;">
+                <div>
+                    <label style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:0.25rem;">RF Attenuation Drop Threshold (dBm)</label>
+                    <input type="number" id="tuner-drop" value="-1.5" step="0.5" min="-20" max="0" style="padding:0.45rem 0.7rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);width:140px;">
+                </div>
+                <div>
+                    <label style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:0.25rem;">Rolling Std Dev Threshold</label>
+                    <input type="number" id="tuner-std" value="1.2" step="0.1" min="0.1" max="15" style="padding:0.45rem 0.7rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);width:140px;">
+                </div>
+                <button class="btn btn-outline" id="btn-save-thresholds">Apply RF Sensitivity</button>
+            </div>
+            <div class="panel-body" style="border-top:1px solid rgba(0,240,255,0.12);">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:0.5rem;margin-bottom:0.85rem;">
+                    <div>
+                        <strong style="font-size:0.95rem;">Automated Email Reports</strong>
+                        <span style="font-size:0.8rem;color:var(--text-muted);margin-left:0.5rem;">Sender: <code id="email-sender">SpatialGridOfficial@gmail.com</code></span>
+                    </div>
+                    <div class="toggle-wrap">
+                        <label class="toggle-label" for="toggle-email-enabled">Auto-Email</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="toggle-email-enabled">
+                            <span class="toggle-slider"></span>
+                        </label>
+                    </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:end;">
+                    <div>
+                        <label style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:0.25rem;">Select Receiver Email</label>
+                        <select id="email-receiver-select" style="padding:0.48rem 0.7rem;background:rgba(0,15,30,0.85);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);min-width:230px;">
+                            <option value="ramanghadi04@gmail.com">ramanghadi04@gmail.com</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:0.25rem;">Add New Receiver (Saved to List)</label>
+                        <div style="display:flex;gap:0.4rem;">
+                            <input type="email" id="email-add-input" placeholder="new@gmail.com" style="padding:0.45rem 0.7rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);width:190px;">
+                            <button class="btn btn-sm btn-outline" id="btn-email-add">+ Add</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:0.25rem;">Interval (Minutes)</label>
+                        <input type="number" id="email-interval" value="2" min="0.5" max="1440" step="0.5" style="padding:0.45rem 0.7rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);width:110px;">
+                    </div>
+                    <div>
+                        <label style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:0.25rem;">Gmail App Password (Optional)</label>
+                        <input type="password" id="email-app-pw" placeholder="16-char app password" style="padding:0.45rem 0.7rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);width:180px;">
+                    </div>
+                    <button class="btn btn-cyan" id="btn-email-save">Save Email Settings</button>
+                    <button class="btn btn-outline" id="btn-email-test">Send Report Now</button>
+                </div>
+                <div id="email-status-text" style="margin-top:0.65rem;font-size:0.8rem;color:var(--text-muted);">Status: Loading…</div>
+            </div>
+        </section>
+        {% endif %}
+
+    </main>
+
+    <!-- ===== Calibration Confirmation Modal ===== -->
+    <div class="modal-overlay" id="modal-calibrate" style="display:none;">
+        <div class="glass-card modal-card">
+            <h3>Confirm Baseline Calibration</h3>
+            <p>This will reset the RSSI baseline for all zones using current ambient readings. Active occupancy tracking will be briefly interrupted.</p>
+            <div class="modal-actions">
+                <button class="btn btn-cyan" id="modal-calibrate-confirm">Confirm Calibration</button>
+                <button class="btn btn-outline" id="modal-calibrate-cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Add Node / Connect Smartphone Modal ===== -->
+    <div class="modal-overlay" id="modal-add-node" style="display:none;">
+        <div class="glass-card modal-card">
+            <h3>Add Node / Connect Smartphone</h3>
+            <p>Add a new zone or connect any smartphone (Android/iPhone) without Termux using the mobile browser sensor URL.</p>
+            <div style="display:flex;flex-direction:column;gap:0.75rem;margin-bottom:1.1rem;">
+                <div>
+                    <label style="font-size:0.75rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Zone ID</label>
+                    <input type="text" id="new-node-zone" value="ZONE_B" style="width:100%;padding:0.55rem 0.8rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);">
+                </div>
+                <div>
+                    <label style="font-size:0.75rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Node ID</label>
+                    <input type="text" id="new-node-id" value="PHONE_01" style="width:100%;padding:0.55rem 0.8rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);">
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.6rem;">
+                    <div>
+                        <label style="font-size:0.75rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Grid X (0-9)</label>
+                        <input type="number" id="new-node-x" value="8" min="0" max="9" step="0.5" style="width:100%;padding:0.55rem 0.8rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);">
+                    </div>
+                    <div>
+                        <label style="font-size:0.75rem;color:var(--text-muted);display:block;margin-bottom:0.2rem;">Grid Y (0-9)</label>
+                        <input type="number" id="new-node-y" value="2" min="0" max="9" step="0.5" style="width:100%;padding:0.55rem 0.8rem;background:rgba(0,15,30,0.7);border:1px solid rgba(0,240,255,0.2);border-radius:5px;color:var(--text);">
+                    </div>
+                </div>
+                <div id="phone-connect-box" style="display:none;padding:0.75rem;background:rgba(0,240,255,0.08);border:1px solid rgba(0,240,255,0.25);border-radius:6px;">
+                    <div style="font-size:0.75rem;color:var(--accent-green);margin-bottom:0.3rem;">Open this URL on your smartphone browser (same Wi-Fi):</div>
+                    <code id="phone-connect-url" style="font-size:0.8rem;word-break:break-all;color:var(--accent-cyan);"></code>
+                </div>
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-cyan" id="modal-add-node-save">Register Node</button>
+                <button class="btn btn-outline" id="modal-add-node-close">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Pass user info to JS -->
+    <script>
+        window.__SPATIAL_USER__ = {
+            username: "{{ username }}",
+            role: "{{ user_role }}"
+        };
+    </script>
+    <script src="/static/components/navbar.js?v=2"></script>
+    <script src="/static/js/dashboard.js"></script>
+</body>
+</html>

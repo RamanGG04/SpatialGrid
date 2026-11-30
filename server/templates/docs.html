@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Setup &amp; Cloud Deployment</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+
+    <main class="container">
+            <h1>Setup, Edge Collectors &amp; Cloud Deployment</h1>
+            <p class="lead">
+                Run SpatialGrid offline on a local Windows laptop or deploy the containerized stack (FastAPI + PostgreSQL) to Docker or AWS EC2.
+            </p>
+
+            <div class="panel">
+                <h2>1. Local Offline Execution</h2>
+                <p style="color:var(--muted);font-size:0.9rem;">Launch server + Windows RSSI collector with <code>start.bat</code>, or manually:</p>
+<pre>python -m uvicorn server.app:app --host 0.0.0.0 --port 8000
+python edge_collectors/windows_collector.py --server http://localhost:8000 --zone ZONE_A --node WIN_LAPTOP_01</pre>
+            </div>
+
+            <div class="panel">
+                <h2>2. Connecting Smartphones (3 Options)</h2>
+                <p style="color:var(--muted);font-size:0.9rem;">Option A — <strong>Zero-Install Mobile Browser (No Termux):</strong> Open <code>/edge</code> on any Android or iOS browser on the same Wi-Fi.</p>
+                <p style="color:var(--muted);font-size:0.9rem;margin-top:0.5rem;">Option B — <strong>Android ADB (No Termux):</strong> Connect phone via USB/Wireless ADB and run on the laptop:</p>
+<pre>python edge_collectors/android_adb_collector.py --server http://localhost:8000 --zone ZONE_B --node ANDROID_ADB_01</pre>
+                <p style="color:var(--muted);font-size:0.9rem;">Option C — <strong>Android Termux:</strong></p>
+<pre>python edge_collectors/android_collector.py --server http://&lt;LAPTOP_IP&gt;:8000 --zone ZONE_B --node ANDROID_01</pre>
+            </div>
+
+            <div class="panel">
+                <h2>3. Docker &amp; Cloud Deployment (AWS EC2 / PostgreSQL)</h2>
+                <p style="color:var(--muted);font-size:0.9rem;">Start the containerized server + PostgreSQL database with Docker Compose:</p>
+<pre>docker compose up -d --build</pre>
+                <p style="color:var(--muted);font-size:0.9rem;">Then point edge collectors to your cloud instance public IP or domain:</p>
+<pre>python edge_collectors/windows_collector.py --server http://&lt;EC2_PUBLIC_IP&gt;:8000 --zone ZONE_A</pre>
+            </div>
+
+            <div class="panel">
+                <h2>4. Core REST &amp; WebSocket Endpoints</h2>
+                <table class="clean-table">
+                    <thead><tr><th>Method &amp; Path</th><th>Auth</th><th>Description</th></tr></thead>
+                    <tbody>
+                        <tr><td><code>POST /api/telemetry</code></td><td>Public</td><td>Ingest timestamped RSSI sample into DB &amp; sliding window</td></tr>
+                        <tr><td><code>GET /api/status</code></td><td>Public</td><td>Current DashboardState JSON (zones, heatmap, anomalies, forecast)</td></tr>
+                        <tr><td><code>WS /ws/dashboard</code></td><td>Public</td><td>Real-time 1 Hz WebSocket stream for Command Center</td></tr>
+                        <tr><td><code>POST /api/nodes</code></td><td>Admin</td><td>Register a new physical zone/smartphone node dynamically</td></tr>
+                        <tr><td><code>POST /api/admin/calibrate</code></td><td>Admin</td><td>Calibrate empty-room RSSI baselines from live readings</td></tr>
+                        <tr><td><code>GET /api/admin/export</code></td><td>Admin</td><td>Download session telemetry &amp; occupancy logs as CSV</td></tr>
+                    </tbody>
+                </table>
+            </div>
+    </main>
+    <script src="/static/components/navbar.js"></script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Stillness &amp; Safety Check Timer</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <style>
+        .badge-ok { background: rgba(16,185,129,0.16); color: var(--green); padding: 0.2rem 0.55rem; border-radius: 4px; font-weight: 700; font-size: 0.78rem; }
+        .badge-warn { background: rgba(239,68,68,0.2); color: var(--red); padding: 0.2rem 0.55rem; border-radius: 4px; font-weight: 700; font-size: 0.78rem; }
+        input[type="number"], input[type="email"] { padding: 0.45rem 0.65rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
+    </style>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+    <main class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;margin-bottom:1.25rem;">
+            <div>
+                <h1>Stillness / Safety Check Timer</h1>
+                <p class="lead" style="margin-bottom:0;">Flags WELLNESS CHECK NEEDED and emails emergency contact when presence is detected with flat signal variance for the timer duration.</p>
+            </div>
+            <label style="display:flex;align-items:center;gap:0.6rem;background:var(--surface);border:1px solid var(--border);padding:0.55rem 0.9rem;border-radius:8px;cursor:pointer;">
+                <input type="checkbox" id="sc-enabled">
+                <strong id="sc-toggle-label">OFF</strong>
+            </label>
+        </div>
+
+        <div class="grid-4" id="sc-cards"></div>
+
+        <div class="panel" style="margin-top:1.25rem;">
+            <h2>Safety Timer &amp; Emergency Contact</h2>
+            <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:end;">
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">Stillness Timer (Minutes)</label><input type="number" id="sc-mins" step="0.5" min="0.25" value="2" style="width:120px;"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">Flat Std Dev Threshold</label><input type="number" id="sc-std" step="0.1" min="0.05" value="0.8" style="width:120px;"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">Emergency Contact Email</label><input type="email" id="sc-email" value="ramanghadi04@gmail.com" style="width:240px;"></div>
+                <button class="btn-primary" id="btn-save-sc">Save Safety Settings</button>
+            </div>
+        </div>
+    </main>
+
+    <script>window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };</script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            const headers = () => {
+                const t = localStorage.getItem("access_token");
+                return t ? { Authorization: `Bearer ${t}` } : {};
+            };
+            const chk = document.getElementById("sc-enabled");
+            const lbl = document.getElementById("sc-toggle-label");
+
+            window.imOkay = async function (zoneId) {
+                const res = await fetch(`/api/admin/automations/safety-check/${zoneId}/im-okay`, {
+                    method: "POST",
+                    headers: headers(),
+                });
+                if (res.ok) {
+                    window.sgShowToast(`Safety timer reset for ${zoneId}.`);
+                    loadState();
+                }
+            };
+
+            async function loadState() {
+                const res = await fetch("/api/admin/automations/status", { headers: headers() });
+                if (!res.ok) return;
+                const d = await res.json();
+                const cfg = d.config;
+                chk.checked = cfg.safety_enabled;
+                lbl.textContent = cfg.safety_enabled ? "ON" : "OFF";
+                lbl.style.color = cfg.safety_enabled ? "var(--green)" : "var(--muted)";
+
+                const minsEl = document.getElementById("sc-mins");
+                const stdEl = document.getElementById("sc-std");
+                const emailEl = document.getElementById("sc-email");
+                if (document.activeElement !== minsEl) minsEl.value = cfg.safety_minutes;
+                if (document.activeElement !== stdEl) stdEl.value = cfg.safety_flat_std_threshold;
+                if (document.activeElement !== emailEl) emailEl.value = cfg.safety_emergency_email;
+
+                document.getElementById("sc-cards").innerHTML = (d.safety_zones || []).map((z) => {
+                    const badge = z.wellness_check_needed
+                        ? '<span class="badge-warn">WELLNESS CHECK NEEDED</span>'
+                        : (z.occupied ? '<span class="badge-ok">MONITORING</span>' : '<span class="badge-ok">EMPTY</span>');
+                    return `<div class="panel" style="margin-bottom:0;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+                            <strong>${z.zone_id}</strong>${badge}
+                        </div>
+                        <div style="font-size:1.25rem;font-weight:700;font-family:Consolas,monospace;margin-bottom:0.3rem;">${z.still_seconds}s / ${z.threshold_seconds}s</div>
+                        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem;">Rolling Std: ${z.std_rssi} dBm</div>
+                        <button class="btn-secondary" style="width:100%;" onclick="imOkay('${z.zone_id}')">I'm Okay (Reset Timer)</button>
+                    </div>`;
+                }).join("");
+            }
+
+            chk.addEventListener("change", async () => {
+                await fetch("/api/admin/automations/safety-check", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({ enabled: chk.checked }),
+                });
+                window.sgShowToast(`Safety Check Timer turned ${chk.checked ? "ON" : "OFF"}`);
+                loadState();
+            });
+
+            document.getElementById("btn-save-sc").addEventListener("click", async () => {
+                await fetch("/api/admin/automations/safety-check", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({
+                        safety_minutes: parseFloat(document.getElementById("sc-mins").value || "2"),
+                        flat_std_threshold: parseFloat(document.getElementById("sc-std").value || "0.8"),
+                        emergency_email: document.getElementById("sc-email").value.trim(),
+                    }),
+                });
+                window.sgShowToast("Safety settings saved.");
+                loadState();
+            });
+
+            loadState();
+            setInterval(loadState, 2500);
+        })();
+    </script>
+</body>
+</html>

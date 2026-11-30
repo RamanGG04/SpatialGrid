@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Smart Building, Energy &amp; Security Ops</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <script src="/static/js/chart.umd.min.js"></script>
+    <style>
+        .kpi-box { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1rem 1.2rem; }
+        .kpi-lbl { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+        .kpi-num { font-size: 1.65rem; font-weight: 700; font-family: Consolas, monospace; margin-top: 0.25rem; color: var(--accent); }
+        .bms-badge { padding: 0.2rem 0.55rem; border-radius: 4px; font-size: 0.75rem; font-weight: 700; font-family: Consolas, monospace; }
+        .bms-active { background: rgba(16, 185, 129, 0.16); color: var(--green); }
+        .bms-eco { background: rgba(245, 158, 11, 0.16); color: var(--amber); }
+        .bms-pending { background: rgba(56, 189, 248, 0.16); color: var(--accent); }
+    </style>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+
+    <main class="container">
+        <h1>Smart Building, Energy &amp; Security Operations</h1>
+        <p class="lead">Automated HVAC &amp; lighting control, cross-zone movement tracking, and armed intrusion incident management.</p>
+
+        <div class="grid-4" style="margin-bottom:1.5rem;">
+            <div class="kpi-box"><div class="kpi-lbl">Live Power Saved</div><div class="kpi-num" id="bms-watts">0 W</div></div>
+            <div class="kpi-box"><div class="kpi-lbl">Cumulative Energy Saved</div><div class="kpi-num" id="bms-kwh">0.0000 kWh</div></div>
+            <div class="kpi-box"><div class="kpi-lbl">Security Mode</div><div class="kpi-num" id="bms-armed">Standby</div></div>
+            <div class="kpi-box"><div class="kpi-lbl">Open Incidents</div><div class="kpi-num" id="bms-open-inc">0</div></div>
+        </div>
+
+        <div class="grid-2">
+            <div class="panel">
+                <h2>HVAC &amp; Lighting Automation States</h2>
+                <table class="clean-table">
+                    <thead><tr><th>Zone</th><th>BMS State</th><th>Lights</th><th>HVAC</th><th>Saved</th></tr></thead>
+                    <tbody id="bms-zones-tbody">
+                        <tr><td colspan="5" style="color:var(--muted);">Loading BMS status…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="panel">
+                <h2>Estimated Watts Saved Over Time</h2>
+                <div style="height:240px;">
+                    <canvas id="energy-chart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="grid-2">
+            <div class="panel">
+                <h2>Zone Dwell Time (Occupied Seconds)</h2>
+                <table class="clean-table">
+                    <thead><tr><th>Zone</th><th>Cumulative Dwell Time</th></tr></thead>
+                    <tbody id="bms-dwell-tbody"></tbody>
+                </table>
+            </div>
+
+            <div class="panel">
+                <h2>Cross-Zone Movement Transitions</h2>
+                <table class="clean-table">
+                    <thead><tr><th>From</th><th>To</th><th>Timestamp</th></tr></thead>
+                    <tbody id="bms-move-tbody"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>Armed Security Intrusion Incidents</h2>
+            <table class="clean-table">
+                <thead><tr><th>Time</th><th>Zone</th><th>Count</th><th>Description</th><th>Status</th><th>Action</th></tr></thead>
+                <tbody id="bms-inc-tbody">
+                    <tr><td colspan="6" style="color:var(--muted);">No security incidents recorded.</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+
+    <script>
+        window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };
+    </script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            const labels = [], wattsSeries = [];
+            let chart = null;
+            const ctx = document.getElementById("energy-chart");
+            if (ctx && typeof Chart !== "undefined") {
+                chart = new Chart(ctx, {
+                    type: "line",
+                    data: {
+                        labels,
+                        datasets: [{
+                            label: "Watts Saved",
+                            data: wattsSeries,
+                            borderColor: "#10b981",
+                            backgroundColor: "rgba(16, 185, 129, 0.12)",
+                            borderWidth: 2,
+                            fill: true,
+                            tension: 0.25,
+                        }],
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        animation: false,
+                        plugins: { legend: { labels: { color: "#e2e8f0" } } },
+                        scales: {
+                            x: { ticks: { color: "#94a3b8", maxTicksLimit: 8 } },
+                            y: { beginAtZero: true, ticks: { color: "#94a3b8" }, grid: { color: "rgba(255,255,255,0.06)" } },
+                        },
+                    },
+                });
+            }
+
+            function authHeaders() {
+                const t = localStorage.getItem("access_token");
+                return t ? { Authorization: `Bearer ${t}` } : {};
+            }
+
+            window.ackIncident = async function (id) {
+                const res = await fetch(`/api/building/incidents/${id}/acknowledge`, {
+                    method: "POST",
+                    headers: authHeaders(),
+                });
+                if (res.ok) {
+                    window.sgShowToast(`Incident #${id} acknowledged.`);
+                    refreshBuilding();
+                }
+            };
+
+            async function refreshBuilding() {
+                try {
+                    const res = await fetch("/api/building/status");
+                    if (!res.ok) return;
+                    const data = await res.json();
+
+                    document.getElementById("bms-watts").textContent = `${data.current_watts_saved} W`;
+                    document.getElementById("bms-kwh").textContent = `${data.cumulative_kwh_saved} kWh`;
+                    document.getElementById("bms-armed").textContent = data.armed_mode ? "ARMED" : "Standby";
+                    document.getElementById("bms-armed").style.color = data.armed_mode ? "var(--red)" : "var(--accent)";
+
+                    const openInc = (data.incidents || []).filter((i) => !i.acknowledged).length;
+                    document.getElementById("bms-open-inc").textContent = openInc;
+
+                    document.getElementById("bms-zones-tbody").innerHTML = (data.zones || []).map((z) => {
+                        const cls = z.bms_state === "ACTIVE COMFORT" ? "bms-active" : (z.bms_state === "ECO STANDBY" ? "bms-eco" : "bms-pending");
+                        return `<tr>
+                            <td>${z.zone_id}</td>
+                            <td><span class="bms-badge ${cls}">${z.bms_state}</span></td>
+                            <td>${z.lights}</td>
+                            <td>${z.hvac}</td>
+                            <td>${z.watts_saved} W</td>
+                        </tr>`;
+                    }).join("");
+
+                    const dwellEntries = Object.entries(data.dwell_time_seconds || {});
+                    document.getElementById("bms-dwell-tbody").innerHTML = dwellEntries.length
+                        ? dwellEntries.map(([z, sec]) => `<tr><td>${z}</td><td>${Number(sec).toFixed(1)} s</td></tr>`).join("")
+                        : '<tr><td colspan="2" style="color:var(--muted);">No dwell data yet.</td></tr>';
+
+                    const moves = data.movements || [];
+                    document.getElementById("bms-move-tbody").innerHTML = moves.length
+                        ? moves.slice().reverse().map((m) => `<tr><td>${m.from}</td><td>${m.to}</td><td>${new Date(m.timestamp).toLocaleTimeString()}</td></tr>`).join("")
+                        : '<tr><td colspan="3" style="color:var(--muted);">No cross-zone transitions detected yet.</td></tr>';
+
+                    const incs = data.incidents || [];
+                    document.getElementById("bms-inc-tbody").innerHTML = incs.length
+                        ? incs.map((i) => `<tr>
+                            <td>${i.timestamp ? new Date(i.timestamp).toLocaleString() : "—"}</td>
+                            <td>${i.zone_id}</td>
+                            <td>${i.estimated_count}</td>
+                            <td>${i.description}</td>
+                            <td>${i.acknowledged ? "Acknowledged" : '<span style="color:var(--red);font-weight:700;">OPEN</span>'}</td>
+                            <td>${i.acknowledged ? (i.acknowledged_by || "—") : `<button class="btn-secondary" onclick="ackIncident(${i.id})">Acknowledge</button>`}</td>
+                        </tr>`).join("")
+                        : '<tr><td colspan="6" style="color:var(--muted);">No security incidents recorded.</td></tr>';
+
+                    if (chart) {
+                        labels.push(new Date().toLocaleTimeString([], { hour12: false }));
+                        wattsSeries.push(data.current_watts_saved);
+                        if (labels.length > 30) { labels.shift(); wattsSeries.shift(); }
+                        chart.update("none");
+                    }
+                } catch (_) {}
+            }
+
+            refreshBuilding();
+            setInterval(refreshBuilding, 2500);
+        })();
+    </script>
+</body>
+</html>

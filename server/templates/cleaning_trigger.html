@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Usage-Based Cleaning Trigger</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <style>
+        .badge-ok { background: rgba(16,185,129,0.16); color: var(--green); padding: 0.2rem 0.55rem; border-radius: 4px; font-weight: 700; font-size: 0.78rem; }
+        .badge-clean { background: rgba(239,68,68,0.2); color: var(--red); padding: 0.2rem 0.55rem; border-radius: 4px; font-weight: 700; font-size: 0.78rem; }
+        input[type="number"] { padding: 0.45rem 0.65rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); width: 90px; }
+    </style>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+    <main class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;margin-bottom:1.25rem;">
+            <div>
+                <h1>Usage-Based Cleaning Trigger</h1>
+                <p class="lead" style="margin-bottom:0;">Counts Empty &rarr; Occupied transitions per zone and emails housekeeping when thresholds are reached.</p>
+            </div>
+            <label style="display:flex;align-items:center;gap:0.6rem;background:var(--surface);border:1px solid var(--border);padding:0.55rem 0.9rem;border-radius:8px;cursor:pointer;">
+                <input type="checkbox" id="cl-enabled">
+                <strong id="cl-toggle-label">OFF</strong>
+            </label>
+        </div>
+
+        <div class="grid-4" id="cl-cards"></div>
+
+        <div class="panel" style="margin-top:1.25rem;">
+            <h2>Edit Usage Thresholds (Occupancy Cycles)</h2>
+            <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:end;">
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">ZONE_A</label><input type="number" id="th-ZONE_A" min="1" value="5"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">ZONE_B</label><input type="number" id="th-ZONE_B" min="1" value="5"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">ZONE_C</label><input type="number" id="th-ZONE_C" min="1" value="5"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">ZONE_D</label><input type="number" id="th-ZONE_D" min="1" value="5"></div>
+                <button class="btn-primary" id="btn-save-cl">Save Thresholds</button>
+            </div>
+        </div>
+    </main>
+
+    <script>window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };</script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            const headers = () => {
+                const t = localStorage.getItem("access_token");
+                return t ? { Authorization: `Bearer ${t}` } : {};
+            };
+            const chk = document.getElementById("cl-enabled");
+            const lbl = document.getElementById("cl-toggle-label");
+
+            window.markCleaned = async function (zoneId) {
+                const res = await fetch(`/api/admin/automations/cleaning-trigger/${zoneId}/mark-cleaned`, {
+                    method: "POST",
+                    headers: headers(),
+                });
+                if (res.ok) {
+                    window.sgShowToast(`${zoneId} marked cleaned (counter reset to 0).`);
+                    loadState();
+                }
+            };
+
+            async function loadState() {
+                const res = await fetch("/api/admin/automations/status", { headers: headers() });
+                if (!res.ok) return;
+                const d = await res.json();
+                const cfg = d.config;
+                chk.checked = cfg.cleaning_enabled;
+                lbl.textContent = cfg.cleaning_enabled ? "ON" : "OFF";
+                lbl.style.color = cfg.cleaning_enabled ? "var(--green)" : "var(--muted)";
+
+                Object.entries(cfg.cleaning_thresholds || {}).forEach(([z, v]) => {
+                    const el = document.getElementById(`th-${z}`);
+                    if (el && document.activeElement !== el) el.value = v;
+                });
+
+                document.getElementById("cl-cards").innerHTML = (d.cleaning_zones || []).map((z) => {
+                    const badge = z.needs_cleaning ? '<span class="badge-clean">NEEDS CLEANING</span>' : '<span class="badge-ok">CLEAN</span>';
+                    return `<div class="panel" style="margin-bottom:0;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+                            <strong>${z.zone_id}</strong>${badge}
+                        </div>
+                        <div style="font-size:1.35rem;font-weight:700;font-family:Consolas,monospace;margin-bottom:0.4rem;">${z.uses} / ${z.threshold} uses</div>
+                        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem;">Last cleaned: ${z.last_cleaned || "Never"}</div>
+                        <button class="btn-secondary" style="width:100%;" onclick="markCleaned('${z.zone_id}')">Mark Cleaned</button>
+                    </div>`;
+                }).join("");
+            }
+
+            chk.addEventListener("change", async () => {
+                await fetch("/api/admin/automations/cleaning-trigger", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({ enabled: chk.checked }),
+                });
+                window.sgShowToast(`Cleaning Trigger turned ${chk.checked ? "ON" : "OFF"}`);
+                loadState();
+            });
+
+            document.getElementById("btn-save-cl").addEventListener("click", async () => {
+                const thresholds = {};
+                ["ZONE_A", "ZONE_B", "ZONE_C", "ZONE_D"].forEach((z) => {
+                    thresholds[z] = parseInt(document.getElementById(`th-${z}`).value || "5", 10);
+                });
+                await fetch("/api/admin/automations/cleaning-trigger", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({ thresholds }),
+                });
+                window.sgShowToast("Cleaning thresholds saved.");
+                loadState();
+            });
+
+            loadState();
+            setInterval(loadState, 2500);
+        })();
+    </script>
+</body>
+</html>

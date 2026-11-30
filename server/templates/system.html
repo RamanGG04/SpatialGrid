@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — System Diagnostics &amp; Nodes</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="cyber-grid-bg"></div>
+    <div id="sg-navbar-mount"></div>
+
+    <main class="dashboard-main">
+        <section class="kpi-row">
+            <div class="kpi-card">
+                <div class="kpi-label">Server Uptime</div>
+                <div class="kpi-value kpi-big" id="sys-uptime">0s</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Local LAN IP</div>
+                <div class="kpi-value" id="sys-ip">—</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Online / Total Nodes</div>
+                <div class="kpi-value" id="sys-nodes">0 / 0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Security Mode</div>
+                <div class="kpi-value" id="sys-armed">—</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Smartphone Edge URL</div>
+                <div class="kpi-value" style="font-size:0.85rem;word-break:break-all;" id="sys-edge-url">—</div>
+            </div>
+        </section>
+
+        <section class="panel full-width">
+            <div class="panel-header">
+                <h3>Zone Baselines &amp; Sliding Window Buffers</h3>
+                <button class="btn btn-sm btn-cyan" id="btn-sys-refresh">↻ Refresh Diagnostics</button>
+            </div>
+            <div class="panel-body table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Zone ID</th>
+                            <th>Label</th>
+                            <th>Coordinates (X, Y)</th>
+                            <th>Calibrated Baseline (dBm)</th>
+                            <th>Buffer Fill (max 60)</th>
+                            <th>Quick Phone Link</th>
+                        </tr>
+                    </thead>
+                    <tbody id="sys-zones-tbody">
+                        <tr><td colspan="6" class="empty-row">Loading system diagnostics…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };
+    </script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        async function loadSystemInfo() {
+            const res = await fetch("/api/system/info");
+            if (!res.ok) return;
+            const info = await res.json();
+            document.getElementById("sys-uptime").textContent = info.uptime_seconds + "s";
+            document.getElementById("sys-ip").textContent = info.local_ip;
+            document.getElementById("sys-nodes").textContent = `${info.online_nodes} / ${info.total_nodes}`;
+            document.getElementById("sys-armed").innerHTML = info.armed_mode
+                ? '<span class="badge badge-danger">ARMED</span>'
+                : '<span class="badge badge-cyan">STANDBY</span>';
+            document.getElementById("sys-edge-url").textContent = info.edge_base_url;
+
+            const tbody = document.getElementById("sys-zones-tbody");
+            tbody.innerHTML = info.zones.map(z => {
+                const link = `${info.edge_base_url}?zone=${encodeURIComponent(z.zone_id)}&node=PHONE_${z.zone_id}`;
+                return `<tr>
+                    <td>${z.zone_id}</td>
+                    <td>${z.label}</td>
+                    <td>(${z.x}, ${z.y})</td>
+                    <td>${z.baseline_dbm} dBm</td>
+                    <td>${z.buffer_samples} / 60</td>
+                    <td><a href="/edge?zone=${encodeURIComponent(z.zone_id)}&node=PHONE_${z.zone_id}" style="color:var(--accent-cyan);">${link}</a></td>
+                </tr>`;
+            }).join("");
+        }
+
+        document.getElementById("btn-sys-refresh").addEventListener("click", loadSystemInfo);
+        loadSystemInfo();
+        setInterval(loadSystemInfo, 3000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — After-Hours Watch &amp; Auto-Email</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <style>
+        .flash-banner {
+            display: none;
+            background: rgba(239, 68, 68, 0.2);
+            border: 1.5px solid var(--red);
+            color: #fecaca;
+            padding: 1rem 1.25rem;
+            border-radius: 8px;
+            margin-bottom: 1.25rem;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            animation: flashBorder 1s infinite alternate;
+        }
+        @keyframes flashBorder {
+            from { box-shadow: 0 0 6px rgba(239, 68, 68, 0.35); }
+            to { box-shadow: 0 0 22px rgba(239, 68, 68, 0.85); }
+        }
+        input[type="number"] { padding: 0.45rem 0.65rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); width: 90px; }
+    </style>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+    <main class="container">
+        <div class="flash-banner" id="nw-banner">
+            <div>
+                <strong>AFTER-HOURS INTRUSION ALERT:</strong>
+                <span id="nw-alert-msg">Occupancy detected outside open hours.</span>
+            </div>
+            <button class="btn-primary" id="btn-nw-ack">Acknowledge / Verified</button>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;margin-bottom:1.25rem;">
+            <div>
+                <h1>After-Hours Watch &amp; Auto-Email</h1>
+                <p class="lead" style="margin-bottom:0;">Detects 1+ people outside configured open hours (set Open = Close for 24/7 watch) and sends immediate email alerts.</p>
+            </div>
+            <label style="display:flex;align-items:center;gap:0.6rem;background:var(--surface);border:1px solid var(--border);padding:0.55rem 0.9rem;border-radius:8px;cursor:pointer;">
+                <input type="checkbox" id="nw-enabled">
+                <strong id="nw-toggle-label">OFF</strong>
+            </label>
+        </div>
+
+        <div class="panel">
+            <h2>Open Hours Configuration (24-Hour IST)</h2>
+            <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:end;">
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">Open Hour (0-23)</label><input type="number" id="nw-open" min="0" max="23" value="8"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">Close Hour (0-23)</label><input type="number" id="nw-close" min="0" max="23" value="20"></div>
+                <button class="btn-primary" id="btn-save-nw">Save Hours</button>
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>Recent After-Hours Events</h2>
+            <table class="clean-table">
+                <thead><tr><th>Time</th><th>Zone</th><th>Message</th><th>Ack</th></tr></thead>
+                <tbody id="nw-events"></tbody>
+            </table>
+        </div>
+    </main>
+
+    <script>window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };</script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            const headers = () => {
+                const t = localStorage.getItem("access_token");
+                return t ? { Authorization: `Bearer ${t}` } : {};
+            };
+            const chk = document.getElementById("nw-enabled");
+            const lbl = document.getElementById("nw-toggle-label");
+            const banner = document.getElementById("nw-banner");
+
+            async function loadState() {
+                const res = await fetch("/api/admin/automations/status", { headers: headers() });
+                if (!res.ok) return;
+                const d = await res.json();
+                const cfg = d.config;
+                chk.checked = cfg.night_watch_enabled;
+                lbl.textContent = cfg.night_watch_enabled ? "ON" : "OFF";
+                lbl.style.color = cfg.night_watch_enabled ? "var(--green)" : "var(--muted)";
+
+                const openEl = document.getElementById("nw-open");
+                const closeEl = document.getElementById("nw-close");
+                if (document.activeElement !== openEl) openEl.value = cfg.night_open_hour;
+                if (document.activeElement !== closeEl) closeEl.value = cfg.night_close_hour;
+
+                if (cfg.night_alert_active) {
+                    banner.style.display = "flex";
+                    document.getElementById("nw-alert-msg").textContent = cfg.night_alert_message || "After-hours occupancy detected!";
+                } else {
+                    banner.style.display = "none";
+                }
+
+                const nwEvents = (d.recent_events || []).filter((e) => e.feature === "night_watch");
+                document.getElementById("nw-events").innerHTML = nwEvents.length
+                    ? nwEvents.map((e) => `<tr><td>${new Date(e.timestamp).toLocaleString()}</td><td>${e.zone_id}</td><td>${e.message}</td><td>${e.acknowledged ? "Yes" : "No"}</td></tr>`).join("")
+                    : '<tr><td colspan="4" style="color:var(--muted);">No after-hours events logged.</td></tr>';
+            }
+
+            chk.addEventListener("change", async () => {
+                await fetch("/api/admin/automations/night-watch", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({ enabled: chk.checked }),
+                });
+                window.sgShowToast(`After-Hours Watch turned ${chk.checked ? "ON" : "OFF"}`);
+                loadState();
+            });
+
+            document.getElementById("btn-save-nw").addEventListener("click", async () => {
+                await fetch("/api/admin/automations/night-watch", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({
+                        open_hour: parseInt(document.getElementById("nw-open").value || "8", 10),
+                        close_hour: parseInt(document.getElementById("nw-close").value || "20", 10),
+                    }),
+                });
+                window.sgShowToast("Open/Close hours saved.");
+                loadState();
+            });
+
+            document.getElementById("btn-nw-ack").addEventListener("click", async () => {
+                await fetch("/api/admin/automations/night-watch/acknowledge", { method: "POST", headers: headers() });
+                window.sgShowToast("After-hours alert acknowledged.");
+                loadState();
+            });
+
+            loadState();
+            setInterval(loadState, 2500);
+        })();
+    </script>
+</body>
+</html>

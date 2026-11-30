@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Historical Analytics &amp; Model Benchmarks</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="/static/js/chart.umd.min.js"></script>
+</head>
+<body>
+    <div class="cyber-grid-bg"></div>
+    <div id="sg-navbar-mount"></div>
+
+    <main class="dashboard-main">
+        <!-- Summary KPIs -->
+        <section class="kpi-row">
+            <div class="kpi-card">
+                <div class="kpi-label">Total Telemetry Samples</div>
+                <div class="kpi-value kpi-big" id="an-telemetry">0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Occupancy Log Records</div>
+                <div class="kpi-value kpi-big" id="an-occ-logs">0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Logged Anomalies</div>
+                <div class="kpi-value" id="an-anomalies">0</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Presence Accuracy</div>
+                <div class="kpi-value" id="an-acc">—</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Counting MAE / RMSE</div>
+                <div class="kpi-value" id="an-mae">—</div>
+            </div>
+        </section>
+
+        <!-- Zone Utilization + Model Metrics -->
+        <section class="main-grid">
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>Zone Utilization &amp; RSSI Summary</h3>
+                    <button class="btn btn-sm btn-outline" id="btn-refresh-analytics">↻ Refresh</button>
+                </div>
+                <div class="panel-body table-wrap">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Zone</th>
+                                <th>Samples</th>
+                                <th>Avg Occ</th>
+                                <th>Max Occ</th>
+                                <th>Utilization</th>
+                                <th>Avg RSSI</th>
+                            </tr>
+                        </thead>
+                        <tbody id="an-zones-tbody">
+                            <tr><td colspan="6" class="empty-row">Loading historical data…</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <h3>ML Evaluation Rubric Metrics</h3>
+                    <button class="btn btn-sm btn-cyan" id="btn-run-eval">▶ Run Validation Split</button>
+                </div>
+                <div class="panel-body">
+                    <canvas id="eval-chart" style="width:100%;height:260px;"></canvas>
+                </div>
+            </div>
+        </section>
+
+        <!-- Recent Anomalies -->
+        <section class="panel full-width">
+            <div class="panel-header">
+                <h3>Recent Anomaly History (Last 20)</h3>
+            </div>
+            <div class="panel-body table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Zone</th>
+                            <th>Type</th>
+                            <th>Severity</th>
+                            <th>Description</th>
+                        </tr>
+                    </thead>
+                    <tbody id="an-anom-tbody">
+                        <tr><td colspan="5" class="empty-row">No anomalies recorded yet.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <script>
+        window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };
+    </script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        let evalChart = null;
+
+        async function loadSummary() {
+            const res = await fetch("/api/analytics/summary");
+            if (!res.ok) return;
+            const data = await res.json();
+            document.getElementById("an-telemetry").textContent = data.totals.telemetry_samples;
+            document.getElementById("an-occ-logs").textContent = data.totals.occupancy_logs;
+            document.getElementById("an-anomalies").textContent = data.totals.anomalies;
+
+            const zTbody = document.getElementById("an-zones-tbody");
+            if (!data.zones.length) {
+                zTbody.innerHTML = '<tr><td colspan="6" class="empty-row">No historical zone logs yet.</td></tr>';
+            } else {
+                zTbody.innerHTML = data.zones.map(z => `<tr>
+                    <td>${z.zone_id}</td>
+                    <td>${z.samples}</td>
+                    <td>${z.avg_occupancy}</td>
+                    <td>${z.max_occupancy}</td>
+                    <td>${z.utilization_pct}%</td>
+                    <td>${z.avg_rssi !== null ? z.avg_rssi + " dBm" : "—"}</td>
+                </tr>`).join("");
+            }
+
+            const aTbody = document.getElementById("an-anom-tbody");
+            if (!data.recent_anomalies.length) {
+                aTbody.innerHTML = '<tr><td colspan="5" class="empty-row">No anomalies recorded yet.</td></tr>';
+            } else {
+                aTbody.innerHTML = data.recent_anomalies.map(a => `<tr>
+                    <td>${a.timestamp ? new Date(a.timestamp).toLocaleString() : "—"}</td>
+                    <td>${a.zone_id}</td>
+                    <td>${a.type}</td>
+                    <td><span class="badge badge-danger">${a.severity}</span></td>
+                    <td>${a.description}</td>
+                </tr>`).join("");
+            }
+        }
+
+        async function runModelEval() {
+            const res = await fetch("/api/analytics/model-metrics");
+            if (!res.ok) return;
+            const payload = await res.json();
+            const m = payload.metrics;
+            document.getElementById("an-acc").textContent = (m.accuracy * 100).toFixed(1) + "%";
+            document.getElementById("an-mae").textContent = `${m.mae} / ${m.rmse}`;
+
+            const ctx = document.getElementById("eval-chart");
+            if (!ctx || typeof Chart === "undefined") return;
+            const labels = ["Accuracy", "Precision", "F1-Score", "MAE (people)", "RMSE (people)"];
+            const values = [m.accuracy, m.precision, m.f1, m.mae, m.rmse];
+
+            if (evalChart) evalChart.destroy();
+            evalChart = new Chart(ctx, {
+                type: "bar",
+                data: {
+                    labels,
+                    datasets: [{
+                        label: "Validation Score (400 samples)",
+                        data: values,
+                        backgroundColor: ["#00f0ff", "#00ff88", "#00d4aa", "#ffaa00", "#ff3366"],
+                    }],
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { labels: { color: "#e0e6ed" } } },
+                    scales: {
+                        x: { ticks: { color: "#e0e6ed" } },
+                        y: { beginAtZero: true, ticks: { color: "#7f8fa6" }, grid: { color: "rgba(255,255,255,0.06)" } },
+                    },
+                },
+            });
+        }
+
+        document.getElementById("btn-refresh-analytics").addEventListener("click", loadSummary);
+        document.getElementById("btn-run-eval").addEventListener("click", runModelEval);
+        loadSummary();
+        runModelEval();
+    </script>
+</body>
+</html>

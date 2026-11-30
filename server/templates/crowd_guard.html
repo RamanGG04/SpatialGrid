@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpatialGrid — Crowd Limit &amp; Overcrowding Guard</title>
+    <link rel="stylesheet" href="/static/css/portal.css">
+    <style>
+        .badge-safe { background: rgba(16,185,129,0.16); color: var(--green); padding: 0.2rem 0.55rem; border-radius: 4px; font-weight: 700; font-size: 0.78rem; }
+        .badge-full { background: rgba(245,158,11,0.16); color: var(--amber); padding: 0.2rem 0.55rem; border-radius: 4px; font-weight: 700; font-size: 0.78rem; }
+        .badge-over { background: rgba(239,68,68,0.2); color: var(--red); padding: 0.2rem 0.55rem; border-radius: 4px; font-weight: 700; font-size: 0.78rem; }
+        input[type="number"] { padding: 0.45rem 0.65rem; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text); width: 90px; }
+    </style>
+</head>
+<body>
+    <div id="sg-navbar-mount"></div>
+    <main class="container">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:1rem;margin-bottom:1.25rem;">
+            <div>
+                <h1>Crowd Limit &amp; Overcrowding Guard</h1>
+                <p class="lead" style="margin-bottom:0;">Monitor live Wi-Fi occupancy against per-zone capacity limits. Plays an alert chime and emails on breach when enabled.</p>
+            </div>
+            <label style="display:flex;align-items:center;gap:0.6rem;background:var(--surface);border:1px solid var(--border);padding:0.55rem 0.9rem;border-radius:8px;cursor:pointer;">
+                <input type="checkbox" id="cg-enabled">
+                <strong id="cg-toggle-label">OFF</strong>
+            </label>
+        </div>
+
+        <div class="grid-4" id="cg-cards"></div>
+
+        <div class="panel" style="margin-top:1.25rem;">
+            <h2>Edit Max Limit per Zone</h2>
+            <div style="display:flex;flex-wrap:wrap;gap:1rem;align-items:end;" id="cg-limits-form">
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">ZONE_A Max</label><input type="number" id="lim-ZONE_A" min="0" value="2"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">ZONE_B Max</label><input type="number" id="lim-ZONE_B" min="0" value="2"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">ZONE_C Max</label><input type="number" id="lim-ZONE_C" min="0" value="2"></div>
+                <div><label style="display:block;font-size:0.75rem;color:var(--muted);">ZONE_D Max</label><input type="number" id="lim-ZONE_D" min="0" value="2"></div>
+                <button class="btn-primary" id="btn-save-cg">Save Limits</button>
+            </div>
+        </div>
+    </main>
+
+    <script>window.__SPATIAL_USER__ = { username: "{{ username }}", role: "{{ user_role }}" };</script>
+    <script src="/static/components/navbar.js"></script>
+    <script>
+        (function () {
+            const headers = () => {
+                const t = localStorage.getItem("access_token");
+                return t ? { Authorization: `Bearer ${t}` } : {};
+            };
+            const chk = document.getElementById("cg-enabled");
+            const lbl = document.getElementById("cg-toggle-label");
+            let lastChime = 0;
+
+            function playChime() {
+                try {
+                    const Ctx = window.AudioContext || window.webkitAudioContext;
+                    if (!Ctx) return;
+                    const c = new Ctx(), o = c.createOscillator(), g = c.createGain();
+                    o.frequency.value = 660; g.gain.value = 0.05;
+                    o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.25);
+                } catch (_) {}
+            }
+
+            async function loadState() {
+                const res = await fetch("/api/admin/automations/status", { headers: headers() });
+                if (!res.ok) return;
+                const d = await res.json();
+                const cfg = d.config;
+                chk.checked = cfg.crowd_guard_enabled;
+                lbl.textContent = cfg.crowd_guard_enabled ? "ON" : "OFF";
+                lbl.style.color = cfg.crowd_guard_enabled ? "var(--green)" : "var(--muted)";
+
+                Object.entries(cfg.crowd_limits || {}).forEach(([z, v]) => {
+                    const el = document.getElementById(`lim-${z}`);
+                    if (el && document.activeElement !== el) el.value = v;
+                });
+
+                let breached = false;
+                document.getElementById("cg-cards").innerHTML = (d.crowd_zones || []).map((z) => {
+                    const cls = z.status === "Overcrowded" ? "badge-over" : (z.status === "Full" ? "badge-full" : "badge-safe");
+                    if (z.status === "Overcrowded") breached = true;
+                    return `<div class="panel" style="margin-bottom:0;">
+                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+                            <strong>${z.zone_id}</strong><span class="${cls}">${z.status}</span>
+                        </div>
+                        <div style="font-size:1.5rem;font-weight:700;font-family:Consolas,monospace;">${z.occupancy} / ${z.limit}</div>
+                    </div>`;
+                }).join("");
+
+                if (cfg.crowd_guard_enabled && breached && Date.now() - lastChime > 10000) {
+                    lastChime = Date.now();
+                    playChime();
+                }
+            }
+
+            chk.addEventListener("change", async () => {
+                await fetch("/api/admin/automations/crowd-guard", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({ enabled: chk.checked }),
+                });
+                window.sgShowToast(`Crowd Guard turned ${chk.checked ? "ON" : "OFF"}`);
+                loadState();
+            });
+
+            document.getElementById("btn-save-cg").addEventListener("click", async () => {
+                const limits = {};
+                ["ZONE_A", "ZONE_B", "ZONE_C", "ZONE_D"].forEach((z) => {
+                    limits[z] = parseInt(document.getElementById(`lim-${z}`).value || "2", 10);
+                });
+                await fetch("/api/admin/automations/crowd-guard", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", ...headers() },
+                    body: JSON.stringify({ limits }),
+                });
+                window.sgShowToast("Crowd limits saved.");
+                loadState();
+            });
+
+            loadState();
+            setInterval(loadState, 2500);
+        })();
+    </script>
+</body>
+</html>
